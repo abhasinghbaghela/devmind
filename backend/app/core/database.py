@@ -1,30 +1,10 @@
-import os
-from pathlib import Path
-
-from dotenv import load_dotenv
-from sqlalchemy import URL, create_engine, text
+from sqlalchemy import create_engine, text
 from sqlalchemy.orm import DeclarativeBase, sessionmaker
 
-# Locate the root .env file: devmind/.env (3 levels above backend/app/core/database.py)
-ROOT_DIR = Path(__file__).resolve().parents[3]
-load_dotenv(ROOT_DIR / ".env")
+from app.core.config import get_database_url
 
-
-def build_database_url() -> str | URL:
-    """Build the PostgreSQL connection URL from environment variables."""
-    direct_url = os.getenv("DATABASE_URL")
-    if direct_url:
-        return direct_url
-
-    return URL.create(
-        drivername="postgresql+psycopg",
-        username=os.getenv("POSTGRES_USER", "devmind"),
-        password=os.getenv("POSTGRES_PASSWORD", "devmind_local_dev"),
-        host=os.getenv("POSTGRES_HOST", "localhost"),
-        port=int(os.getenv("POSTGRES_PORT", "5432")),
-        database=os.getenv("POSTGRES_DB", "devmind"),
-    )
-
+# Keep build_database_url name for Alembic env.py compatibility
+build_database_url = get_database_url
 
 engine = create_engine(
     build_database_url(),

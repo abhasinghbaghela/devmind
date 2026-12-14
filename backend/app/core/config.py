@@ -1,0 +1,40 @@
+import os
+from pathlib import Path
+
+from dotenv import load_dotenv
+from sqlalchemy import URL
+
+# Locate the root .env file: devmind/.env (3 levels above backend/app/core/config.py)
+ROOT_DIR = Path(__file__).resolve().parents[3]
+load_dotenv(ROOT_DIR / ".env")
+
+
+def get_database_url() -> str | URL:
+    """Build the PostgreSQL connection URL from environment variables."""
+    direct_url = os.getenv("DATABASE_URL")
+    if direct_url:
+        return direct_url
+
+    return URL.create(
+        drivername="postgresql+psycopg",
+        username=os.getenv("POSTGRES_USER", "devmind"),
+        password=os.getenv("POSTGRES_PASSWORD", "devmind_local_dev"),
+        host=os.getenv("POSTGRES_HOST", "localhost"),
+        port=int(os.getenv("POSTGRES_PORT", "5432")),
+        database=os.getenv("POSTGRES_DB", "devmind"),
+    )
+
+
+def get_jwt_secret() -> str:
+    """Load the JWT signing secret from environment variables."""
+    secret = os.getenv("JWT_SECRET_KEY")
+    if not secret:
+        raise RuntimeError(
+            "JWT_SECRET_KEY is not set. Add it to your root .env file."
+        )
+    return secret
+
+
+def get_frontend_origin() -> str:
+    """Return the allowed browser origin for CORS."""
+    return os.getenv("FRONTEND_ORIGIN", "http://localhost:5173")

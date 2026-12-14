@@ -1,10 +1,10 @@
-import os
-
+from app.api.auth import router as auth_router
 from fastapi import FastAPI, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from sqlalchemy.exc import SQLAlchemyError
-
+from app.api.repositories import router as repositories_router
+from app.core.config import get_frontend_origin
 from app.core.database import check_database_connection
 
 app = FastAPI(
@@ -14,15 +14,15 @@ app = FastAPI(
 )
 
 # Allow our local React (Vite) dev server to call this API from the browser
-frontend_origin = os.getenv("FRONTEND_ORIGIN", "http://localhost:5173")
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[frontend_origin, "http://127.0.0.1:5173"],
+    allow_origins=[get_frontend_origin(), "http://127.0.0.1:5173"],
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
 )
-
+app.include_router(auth_router)
+app.include_router(repositories_router)
 
 @app.get("/api/health")
 def health_check() -> JSONResponse:
