@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime
 
-from sqlalchemy import DateTime, ForeignKey, String, UniqueConstraint, func
+from sqlalchemy import DateTime, ForeignKey, String, Text, UniqueConstraint, func
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -40,6 +40,22 @@ class Repository(Base):
         default="pending",
         server_default="pending",
         nullable=False,
+    )
+    default_branch: Mapped[str | None] = mapped_column(
+        String(255),
+        nullable=True,
+    )
+    commit_sha: Mapped[str | None] = mapped_column(
+        String(40),
+        nullable=True,
+    )
+    last_indexed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+    error_message: Mapped[str | None] = mapped_column(
+        Text,
+        nullable=True,
     )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),

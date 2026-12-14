@@ -1,9 +1,10 @@
 from app.api.auth import router as auth_router
+from app.api.files import router as files_router
+from app.api.repositories import router as repositories_router
 from fastapi import FastAPI, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from sqlalchemy.exc import SQLAlchemyError
-from app.api.repositories import router as repositories_router
 from app.core.config import get_frontend_origin
 from app.core.database import check_database_connection
 
@@ -23,6 +24,7 @@ app.add_middleware(
 )
 app.include_router(auth_router)
 app.include_router(repositories_router)
+app.include_router(files_router)
 
 @app.get("/api/health")
 def health_check() -> JSONResponse:

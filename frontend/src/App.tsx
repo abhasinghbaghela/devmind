@@ -76,10 +76,15 @@ function App() {
 
   const checkingSession = Boolean(token) && user === null
   const isHealthy = health?.status === 'ok' && health?.database === 'connected'
+  const isSignedIn = !checkingSession && Boolean(token && user)
 
   return (
     <main className="min-h-screen bg-slate-950 text-slate-100 px-4 py-10">
-      <div className="mx-auto w-full max-w-2xl space-y-6">
+      <div
+        className={`mx-auto w-full space-y-6 ${
+          isSignedIn ? 'max-w-6xl' : 'max-w-2xl'
+        }`}
+      >
         <header className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-800 pb-4">
           <div>
             <h1 className="text-2xl font-bold tracking-tight text-white">DevMind</h1>

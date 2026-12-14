@@ -9,6 +9,8 @@ from sqlalchemy import create_engine, pool
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from app.core.database import Base, build_database_url
+from app.models.code_file import CodeFile  # noqa: F401
+from app.models.code_symbol import CodeSymbol  # noqa: F401
 from app.models.repository import Repository  # noqa: F401
 from app.models.user import User  # noqa: F401
 

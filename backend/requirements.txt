@@ -33,6 +33,10 @@ pytest==9.2.0
 python-dotenv==1.2.4
 SQLAlchemy==2.1.10
 starlette==1.10.0
+tree-sitter==0.27.0
+tree-sitter-javascript==0.25.0
+tree-sitter-python==0.25.0
+tree-sitter-typescript==0.23.2
 typing-inspection==0.4.5
 typing_extensions==4.16.0
 tzdata==2026.6

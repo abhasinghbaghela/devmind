@@ -1,0 +1,184 @@
+import pytest
+from fastapi.testclient import TestClient
+
+from app.services.git_service import ClonedRepoSnapshot, GitCloneError, RepoFileData
+
+
+def _register_and_login(client: TestClient, email: str) -> dict[str, str]:
+    """Create a user, log in, and return Authorization headers."""
+    client.post(
+        "/api/auth/register",
+        json={"email": email, "password": "password123"},
+    )
+    login_res = client.post(
+        "/api/auth/login",
+        json={"email": email, "password": "password123"},
+    )
+    token = login_res.json()["access_token"]
+    return {"Authorization": f"Bearer {token}"}
+
+
+def test_analyze_lists_files_and_returns_symbol_details(
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Analyzing a repo stores commit metadata, files, and AST symbols cleanly."""
+    fake_snapshot = ClonedRepoSnapshot(
+        branch="main",
+        commit_sha="a" * 40,
+        files=[
+            RepoFileData(
+                path="app/main.py",
+                language="python",
+                loc=3,
+                content="def greet():\n    return 'hello'\n",
+            ),
+            RepoFileData(
+                path="src/App.tsx",
+                language="tsx",
+                loc=3,
+                content="export function App() {\n  return <div />;\n}\n",
+            ),
+        ],
+    )
+    monkeypatch.setattr(
+        "app.services.ingestion_service.clone_and_scan_repository",
+        lambda _url: fake_snapshot,
+    )
+
+    headers = _register_and_login(client, "analyzer@example.com")
+    repo_res = client.post(
+        "/api/repositories",
+        json={"github_url": "https://github.com/example/demo"},
+        headers=headers,
+    )
+    repo_id = repo_res.json()["id"]
+
+    analyze_res = client.post(
+        f"/api/repositories/{repo_id}/analyze",
+        headers=headers,
+    )
+    assert analyze_res.status_code == 200
+    body = analyze_res.json()
+    assert body["files_indexed"] == 2
+    assert body["symbols_indexed"] == 2
+    assert body["repository"]["status"] == "ready"
+    assert body["repository"]["default_branch"] == "main"
+    assert body["repository"]["commit_sha"] == "a" * 40
+
+    files_res = client.get(f"/api/repositories/{repo_id}/files", headers=headers)
+    assert files_res.status_code == 200
+    files = files_res.json()
+    assert [f["path"] for f in files] == ["app/main.py", "src/App.tsx"]
+    assert "content" not in files[0]
+
+    detail_res = client.get(
+        f"/api/repositories/{repo_id}/files/{files[0]['id']}",
+        headers=headers,
+    )
+    assert detail_res.status_code == 200
+    detail = detail_res.json()
+    assert "def greet():" in detail["content"]
+    assert detail["symbols"][0]["name"] == "greet"
+    assert detail["symbols"][0]["symbol_type"] == "function"
+
+
+def test_reanalyze_replaces_previous_snapshot(
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Re-analyzing replaces prior files and symbols without duplicate key errors."""
+    snapshots = [
+        ClonedRepoSnapshot(
+            branch="main",
+            commit_sha="1" * 40,
+            files=[RepoFileData("a.py", "python", 1, "def old_fn(): pass\n")],
+        ),
+        ClonedRepoSnapshot(
+            branch="main",
+            commit_sha="2" * 40,
+            files=[RepoFileData("a.py", "python", 1, "def new_fn(): pass\n")],
+        ),
+    ]
+    monkeypatch.setattr(
+        "app.services.ingestion_service.clone_and_scan_repository",
+        lambda _url: snapshots.pop(0),
+    )
+
+    headers = _register_and_login(client, "reanalyze@example.com")
+    repo_id = client.post(
+        "/api/repositories",
+        json={"github_url": "https://github.com/example/reanalyze"},
+        headers=headers,
+    ).json()["id"]
+
+    first = client.post(f"/api/repositories/{repo_id}/analyze", headers=headers)
+    second = client.post(f"/api/repositories/{repo_id}/analyze", headers=headers)
+
+    assert first.status_code == 200
+    assert second.status_code == 200
+    assert second.json()["repository"]["commit_sha"] == "2" * 40
+
+    files = client.get(f"/api/repositories/{repo_id}/files", headers=headers).json()
+    assert len(files) == 1
+    detail = client.get(
+        f"/api/repositories/{repo_id}/files/{files[0]['id']}",
+        headers=headers,
+    ).json()
+    assert [s["name"] for s in detail["symbols"]] == ["new_fn"]
+
+
+def test_analyze_clone_failure_marks_failed_and_returns_502(
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A GitCloneError marks the repository failed with an error_message and returns 502."""
+
+    def fail_clone(_url: str) -> ClonedRepoSnapshot:
+        raise GitCloneError("fatal: repository not found")
+
+    monkeypatch.setattr(
+        "app.services.ingestion_service.clone_and_scan_repository",
+        fail_clone,
+    )
+
+    headers = _register_and_login(client, "fail@example.com")
+    repo_id = client.post(
+        "/api/repositories",
+        json={"github_url": "https://github.com/example/missing"},
+        headers=headers,
+    ).json()["id"]
+
+    res = client.post(f"/api/repositories/{repo_id}/analyze", headers=headers)
+    assert res.status_code == 502
+
+    repo_state = client.get(f"/api/repositories/{repo_id}", headers=headers).json()
+    assert repo_state["status"] == "failed"
+    assert "repository not found" in repo_state["error_message"]
+
+
+def test_code_explorer_enforces_ownership(
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Another user cannot analyze or read files of a repo they do not own."""
+    monkeypatch.setattr(
+        "app.services.ingestion_service.clone_and_scan_repository",
+        lambda _url: ClonedRepoSnapshot("main", "c" * 40, [RepoFileData("x.py", "python", 1, "def x(): pass")]),
+    )
+
+    alice = _register_and_login(client, "alice_exp@example.com")
+    bob = _register_and_login(client, "bob_exp@example.com")
+
+    repo_id = client.post(
+        "/api/repositories",
+        json={"github_url": "https://github.com/example/private_check"},
+        headers=alice,
+    ).json()["id"]
+
+    client.post(f"/api/repositories/{repo_id}/analyze", headers=alice)
+    file_id = client.get(f"/api/repositories/{repo_id}/files", headers=alice).json()[0]["id"]
+
+    assert client.post(f"/api/repositories/{repo_id}/analyze", headers=bob).status_code == 404
+    assert client.get(f"/api/repositories/{repo_id}/files", headers=bob).status_code == 404
+    assert client.get(f"/api/repositories/{repo_id}/files/{file_id}", headers=bob).status_code == 404

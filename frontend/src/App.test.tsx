@@ -102,4 +102,103 @@ describe('DevMind App', () => {
     expect(screen.getByText('dev@example.com')).toBeInTheDocument()
     expect(localStorage.getItem('devmind_token')).toBe('fake-jwt-token')
   })
+
+  it('analyzes a repository and opens the AST code explorer', async () => {
+    localStorage.setItem('devmind_token', 'fake-jwt-token')
+
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url.endsWith('/api/health')) {
+        return jsonResponse({ status: 'ok', service: 'devmind-api', database: 'connected' })
+      }
+      if (url.endsWith('/api/auth/me')) {
+        return jsonResponse({
+          id: 'user-1',
+          email: 'dev@example.com',
+          created_at: '2026-12-13T00:00:00Z',
+        })
+      }
+      if (url.endsWith('/api/repositories')) {
+        return jsonResponse([
+          {
+            id: 'repo-1',
+            user_id: 'user-1',
+            name: 'karpathy/micrograd',
+            github_url: 'https://github.com/karpathy/micrograd',
+            status: 'pending',
+            default_branch: null,
+            commit_sha: null,
+            last_indexed_at: null,
+            error_message: null,
+            created_at: '2026-12-13T00:00:00Z',
+          },
+        ])
+      }
+      if (url.endsWith('/api/repositories/repo-1/analyze')) {
+        return jsonResponse({
+          repository: {
+            id: 'repo-1',
+            user_id: 'user-1',
+            name: 'karpathy/micrograd',
+            github_url: 'https://github.com/karpathy/micrograd',
+            status: 'ready',
+            default_branch: 'master',
+            commit_sha: 'abcdef1234567890abcdef1234567890abcdef12',
+            last_indexed_at: '2026-12-14T00:00:00Z',
+            error_message: null,
+            created_at: '2026-12-13T00:00:00Z',
+          },
+          files_indexed: 1,
+          symbols_indexed: 1,
+        })
+      }
+      if (url.endsWith('/api/repositories/repo-1/files')) {
+        return jsonResponse([
+          { id: 'file-1', path: 'micrograd/engine.py', language: 'python', loc: 2 },
+        ])
+      }
+      if (url.endsWith('/api/repositories/repo-1/files/file-1')) {
+        return jsonResponse({
+          id: 'file-1',
+          repo_id: 'repo-1',
+          path: 'micrograd/engine.py',
+          language: 'python',
+          loc: 2,
+          content: "def greet():\n    return 'hi'",
+          symbols: [
+            {
+              id: 'sym-1',
+              name: 'greet',
+              symbol_type: 'function',
+              start_line: 1,
+              end_line: 2,
+            },
+          ],
+        })
+      }
+      throw new Error(`Unexpected fetch URL: ${url}`)
+    })
+
+    vi.stubGlobal('fetch', fetchMock)
+
+    render(<App />)
+
+    await waitFor(() => {
+      expect(screen.getByText('karpathy/micrograd')).toBeInTheDocument()
+    })
+
+    fireEvent.click(screen.getByRole('button', { name: 'Analyze' }))
+
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Explore Code' })).toBeInTheDocument()
+    })
+
+    fireEvent.click(screen.getByRole('button', { name: 'Explore Code' }))
+
+    await waitFor(() => {
+      expect(screen.getByText('AST Symbols (1)')).toBeInTheDocument()
+    })
+    expect(screen.getByText('greet')).toBeInTheDocument()
+    expect(screen.getByText('def greet():')).toBeInTheDocument()
+  })
 })

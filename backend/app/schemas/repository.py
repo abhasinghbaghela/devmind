@@ -66,4 +66,8 @@ class RepositoryResponse(BaseModel):
     name: str
     github_url: str
     status: str
+    default_branch: str | None = None
+    commit_sha: str | None = None
+    last_indexed_at: datetime | None = None
+    error_message: str | None = None
     created_at: datetime

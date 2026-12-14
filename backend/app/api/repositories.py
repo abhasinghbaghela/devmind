@@ -17,7 +17,7 @@ from app.schemas.repository import (
 router = APIRouter(prefix="/api/repositories", tags=["repositories"])
 
 
-def _get_owned_repository(
+def get_owned_repository(
     repo_id: uuid.UUID,
     current_user: User,
     db: Session,
@@ -104,7 +104,7 @@ def get_repository(
     db: Session = Depends(get_db),
 ) -> Repository:
     """Return a single repository owned by the authenticated user."""
-    return _get_owned_repository(repo_id, current_user, db)
+    return get_owned_repository(repo_id, current_user, db)
 
 
 @router.delete("/{repo_id}", status_code=status.HTTP_204_NO_CONTENT)
@@ -114,7 +114,7 @@ def delete_repository(
     db: Session = Depends(get_db),
 ) -> Response:
     """Delete a repository owned by the authenticated user."""
-    repo = _get_owned_repository(repo_id, current_user, db)
+    repo = get_owned_repository(repo_id, current_user, db)
     db.delete(repo)
     db.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)

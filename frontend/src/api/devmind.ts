@@ -24,7 +24,38 @@ export interface Repository {
   name: string
   github_url: string
   status: string
+  default_branch: string | null
+  commit_sha: string | null
+  last_indexed_at: string | null
+  error_message: string | null
   created_at: string
+}
+
+export interface CodeSymbol {
+  id: string
+  name: string
+  symbol_type: string
+  start_line: number
+  end_line: number
+}
+
+export interface CodeFileSummary {
+  id: string
+  path: string
+  language: string
+  loc: number
+}
+
+export interface CodeFileDetail extends CodeFileSummary {
+  repo_id: string
+  content: string
+  symbols: CodeSymbol[]
+}
+
+export interface AnalyzeResponse {
+  repository: Repository
+  files_indexed: number
+  symbols_indexed: number
 }
 
 async function extractErrorMessage(response: Response): Promise<string> {
@@ -126,6 +157,40 @@ export function deleteRepository(token: string, repoId: string): Promise<void> {
   return requestJson<void>(
     `/api/repositories/${repoId}`,
     { method: 'DELETE' },
+    token,
+  )
+}
+
+export function analyzeRepository(
+  token: string,
+  repoId: string,
+): Promise<AnalyzeResponse> {
+  return requestJson<AnalyzeResponse>(
+    `/api/repositories/${repoId}/analyze`,
+    { method: 'POST' },
+    token,
+  )
+}
+
+export function listRepositoryFiles(
+  token: string,
+  repoId: string,
+): Promise<CodeFileSummary[]> {
+  return requestJson<CodeFileSummary[]>(
+    `/api/repositories/${repoId}/files`,
+    { method: 'GET' },
+    token,
+  )
+}
+
+export function getRepositoryFileDetail(
+  token: string,
+  repoId: string,
+  fileId: string,
+): Promise<CodeFileDetail> {
+  return requestJson<CodeFileDetail>(
+    `/api/repositories/${repoId}/files/${fileId}`,
+    { method: 'GET' },
     token,
   )
 }
