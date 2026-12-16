@@ -176,6 +176,26 @@ describe('DevMind App', () => {
           ],
         })
       }
+      if (url.endsWith('/api/repositories/repo-1/search')) {
+        return jsonResponse({
+          query: 'greet',
+          results: [
+            {
+              id: 'chunk-1',
+              file_id: 'file-1',
+              file_path: 'micrograd/engine.py',
+              language: 'python',
+              symbol_name: 'greet',
+              chunk_type: 'function',
+              start_line: 1,
+              end_line: 2,
+              content: "def greet():\n    return 'hi'",
+              score: 0.032,
+              match_type: 'hybrid',
+            },
+          ],
+        })
+      }
       throw new Error(`Unexpected fetch URL: ${url}`)
     })
 
@@ -200,5 +220,14 @@ describe('DevMind App', () => {
     })
     expect(screen.getByText('greet')).toBeInTheDocument()
     expect(screen.getByText('def greet():')).toBeInTheDocument()
+
+    fireEvent.change(screen.getByPlaceholderText(/Smart code search/i), {
+      target: { value: 'greet' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Search Code' }))
+
+    await waitFor(() => {
+      expect(screen.getByText('hybrid')).toBeInTheDocument()
+    })
   })
 })

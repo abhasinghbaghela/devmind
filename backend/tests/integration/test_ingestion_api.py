@@ -1,7 +1,20 @@
 import pytest
 from fastapi.testclient import TestClient
 
+from app.models.code_chunk import EMBEDDING_DIMENSIONS
+from app.services.embedding_service import EmbeddingError
 from app.services.git_service import ClonedRepoSnapshot, GitCloneError, RepoFileData
+
+
+@pytest.fixture(autouse=True)
+def mock_embeddings(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Stub Gemini embeddings in offline API tests so tests never spend API quota."""
+    monkeypatch.setattr(
+        "app.services.ingestion_service.embed_texts",
+        lambda texts, task_type="RETRIEVAL_DOCUMENT": [
+            [0.1] * EMBEDDING_DIMENSIONS for _ in texts
+        ],
+    )
 
 
 def _register_and_login(client: TestClient, email: str) -> dict[str, str]:
@@ -62,6 +75,7 @@ def test_analyze_lists_files_and_returns_symbol_details(
     body = analyze_res.json()
     assert body["files_indexed"] == 2
     assert body["symbols_indexed"] == 2
+    assert body["chunks_indexed"] == 2
     assert body["repository"]["status"] == "ready"
     assert body["repository"]["default_branch"] == "main"
     assert body["repository"]["commit_sha"] == "a" * 40
@@ -182,3 +196,41 @@ def test_code_explorer_enforces_ownership(
     assert client.post(f"/api/repositories/{repo_id}/analyze", headers=bob).status_code == 404
     assert client.get(f"/api/repositories/{repo_id}/files", headers=bob).status_code == 404
     assert client.get(f"/api/repositories/{repo_id}/files/{file_id}", headers=bob).status_code == 404
+
+
+def test_embedding_failure_marks_failed_and_preserves_prior_files(
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """If Gemini embedding fails during re-analyze, prior indexed files stay intact."""
+    monkeypatch.setattr(
+        "app.services.ingestion_service.clone_and_scan_repository",
+        lambda _url: ClonedRepoSnapshot("main", "d" * 40, [RepoFileData("ok.py", "python", 1, "def ok(): pass")]),
+    )
+
+    headers = _register_and_login(client, "embed_fail@example.com")
+    repo_id = client.post(
+        "/api/repositories",
+        json={"github_url": "https://github.com/example/embed_fail"},
+        headers=headers,
+    ).json()["id"]
+
+    # First run succeeds
+    assert client.post(f"/api/repositories/{repo_id}/analyze", headers=headers).status_code == 200
+
+    # Second run fails at embedding stage
+    def fail_embed(_texts, **_kwargs):
+        raise EmbeddingError("Quota exceeded")
+
+    monkeypatch.setattr("app.services.ingestion_service.embed_texts", fail_embed)
+    fail_res = client.post(f"/api/repositories/{repo_id}/analyze", headers=headers)
+    assert fail_res.status_code == 502
+
+    repo_state = client.get(f"/api/repositories/{repo_id}", headers=headers).json()
+    assert repo_state["status"] == "failed"
+    assert "Quota exceeded" in repo_state["error_message"]
+
+    # Prior indexed files were NOT wiped
+    files = client.get(f"/api/repositories/{repo_id}/files", headers=headers).json()
+    assert len(files) == 1
+    assert files[0]["path"] == "ok.py"

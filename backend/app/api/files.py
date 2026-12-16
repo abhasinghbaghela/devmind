@@ -15,6 +15,7 @@ from app.schemas.code_explorer import (
     CodeFileSummary,
     CodeSymbolResponse,
 )
+from app.services.embedding_service import EmbeddingError
 from app.services.git_service import GitCloneError
 from app.services.ingestion_service import analyze_repository
 
@@ -27,7 +28,7 @@ def analyze_repo_endpoint(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> AnalyzeResponse:
-    """Clone and AST-index a repository owned by the authenticated user."""
+    """Clone, AST-parse, and vector-index a repository owned by the current user."""
     repo = get_owned_repository(repo_id, current_user, db)
 
     try:
@@ -37,11 +38,17 @@ def analyze_repo_endpoint(
             status_code=status.HTTP_502_BAD_GATEWAY,
             detail="Could not clone repository. Ensure it exists and is public.",
         ) from exc
+    except EmbeddingError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail="Could not generate code embeddings. Check your Gemini API key or quota.",
+        ) from exc
 
     return AnalyzeResponse(
         repository=summary.repository,
         files_indexed=summary.files_indexed,
         symbols_indexed=summary.symbols_indexed,
+        chunks_indexed=summary.chunks_indexed,
     )
 
 

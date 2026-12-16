@@ -56,6 +56,26 @@ export interface AnalyzeResponse {
   repository: Repository
   files_indexed: number
   symbols_indexed: number
+  chunks_indexed?: number
+}
+
+export interface SearchResultItem {
+  id: string
+  file_id: string
+  file_path: string
+  language: string
+  symbol_name: string | null
+  chunk_type: string
+  start_line: number
+  end_line: number
+  content: string
+  score: number
+  match_type: 'hybrid' | 'semantic' | 'keyword' | string
+}
+
+export interface SearchResponse {
+  query: string
+  results: SearchResultItem[]
 }
 
 async function extractErrorMessage(response: Response): Promise<string> {
@@ -191,6 +211,22 @@ export function getRepositoryFileDetail(
   return requestJson<CodeFileDetail>(
     `/api/repositories/${repoId}/files/${fileId}`,
     { method: 'GET' },
+    token,
+  )
+}
+
+export function searchRepositoryCode(
+  token: string,
+  repoId: string,
+  query: string,
+  limit = 8,
+): Promise<SearchResponse> {
+  return requestJson<SearchResponse>(
+    `/api/repositories/${repoId}/search`,
+    {
+      method: 'POST',
+      body: JSON.stringify({ query, limit }),
+    },
     token,
   )
 }

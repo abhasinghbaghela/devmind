@@ -88,7 +88,7 @@ export function RepoDashboard({ token, user, onLogout }: RepoDashboardProps) {
         prev.map((item) => (item.id === repoId ? result.repository : item)),
       )
       setNotice(
-        `Indexed ${result.files_indexed} files and ${result.symbols_indexed} AST symbols for ${result.repository.name}.`,
+        `Indexed ${result.files_indexed} files, ${result.symbols_indexed} symbols, and ${result.chunks_indexed ?? 0} vector chunks for ${result.repository.name}.`,
       )
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Repository analysis failed')

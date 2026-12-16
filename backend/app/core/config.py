@@ -38,3 +38,13 @@ def get_jwt_secret() -> str:
 def get_frontend_origin() -> str:
     """Return the allowed browser origin for CORS."""
     return os.getenv("FRONTEND_ORIGIN", "http://localhost:5173")
+
+
+def get_gemini_api_key() -> str:
+    """Load the Gemini API key from environment variables."""
+    api_key = os.getenv("GEMINI_API_KEY")
+    if not api_key:
+        raise RuntimeError(
+            "GEMINI_API_KEY is not set. Add it to your root .env file."
+        )
+    return api_key

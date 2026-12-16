@@ -5,10 +5,13 @@ from datetime import datetime, timezone
 from sqlalchemy import delete
 from sqlalchemy.orm import Session
 
+from app.models.code_chunk import CodeChunk
 from app.models.code_file import CodeFile
 from app.models.code_symbol import CodeSymbol
 from app.models.repository import Repository
 from app.services.ast_parser import extract_symbols
+from app.services.chunker import CodeChunkData, chunk_source_file
+from app.services.embedding_service import EmbeddingError, embed_texts
 from app.services.git_service import GitCloneError, clone_and_scan_repository
 
 
@@ -19,10 +22,11 @@ class IngestionSummary:
     repository: Repository
     files_indexed: int
     symbols_indexed: int
+    chunks_indexed: int
 
 
 def analyze_repository(repo: Repository, db: Session) -> IngestionSummary:
-    """Clone a repository, parse AST symbols, and store the snapshot in PostgreSQL."""
+    """Clone a repo, parse AST symbols, embed code chunks, and save to PostgreSQL."""
     repo.status = "analyzing"
     repo.error_message = None
     db.commit()
@@ -36,12 +40,9 @@ def analyze_repository(repo: Repository, db: Session) -> IngestionSummary:
         db.refresh(repo)
         raise
 
-    # Clear previous snapshot files (CASCADE removes old code_symbols automatically)
-    db.execute(delete(CodeFile).where(CodeFile.repo_id == repo.id))
-    db.flush()
-
     file_rows: list[CodeFile] = []
     symbol_rows: list[CodeSymbol] = []
+    pending_chunks: list[tuple[uuid.UUID, CodeChunkData]] = []
 
     for item in snapshot.files:
         file_id = uuid.uuid4()
@@ -56,7 +57,8 @@ def analyze_repository(repo: Repository, db: Session) -> IngestionSummary:
             )
         )
 
-        for sym in extract_symbols(item.content, item.language):
+        parsed_symbols = extract_symbols(item.content, item.language)
+        for sym in parsed_symbols:
             symbol_rows.append(
                 CodeSymbol(
                     file_id=file_id,
@@ -68,11 +70,54 @@ def analyze_repository(repo: Repository, db: Session) -> IngestionSummary:
                 )
             )
 
+        for chunk in chunk_source_file(
+            item.path,
+            item.language,
+            item.content,
+            parsed_symbols,
+        ):
+            pending_chunks.append((file_id, chunk))
+
+    # Generate embeddings BEFORE deleting the old snapshot so failures preserve prior data
+    try:
+        vectors = embed_texts(
+            [chunk.content for _, chunk in pending_chunks],
+            task_type="RETRIEVAL_DOCUMENT",
+        )
+    except EmbeddingError as exc:
+        repo.status = "failed"
+        repo.error_message = str(exc)[:1000]
+        db.commit()
+        db.refresh(repo)
+        raise
+
+    chunk_rows = [
+        CodeChunk(
+            repo_id=repo.id,
+            file_id=file_id,
+            file_path=chunk.file_path,
+            language=chunk.language,
+            symbol_name=chunk.symbol_name,
+            chunk_type=chunk.chunk_type,
+            start_line=chunk.start_line,
+            end_line=chunk.end_line,
+            content=chunk.content,
+            embedding=vector,
+        )
+        for (file_id, chunk), vector in zip(pending_chunks, vectors, strict=True)
+    ]
+
+    # Clear previous snapshot files (CASCADE removes old code_symbols and code_chunks)
+    db.execute(delete(CodeFile).where(CodeFile.repo_id == repo.id))
+    db.flush()
+
     if file_rows:
         db.add_all(file_rows)
         db.flush()
     if symbol_rows:
         db.add_all(symbol_rows)
+    if chunk_rows:
+        db.add_all(chunk_rows)
 
     repo.status = "ready"
     repo.default_branch = snapshot.branch
@@ -87,4 +132,5 @@ def analyze_repository(repo: Repository, db: Session) -> IngestionSummary:
         repository=repo,
         files_indexed=len(file_rows),
         symbols_indexed=len(symbol_rows),
+        chunks_indexed=len(chunk_rows),
     )

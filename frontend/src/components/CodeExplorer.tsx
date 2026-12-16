@@ -1,13 +1,16 @@
 import { useEffect, useRef, useState } from 'react'
+import type { FormEvent } from 'react'
 import {
   getRepositoryFileDetail,
   listRepositoryFiles,
+  searchRepositoryCode,
 } from '../api/devmind'
 import type {
   CodeFileDetail,
   CodeFileSummary,
   CodeSymbol,
   Repository,
+  SearchResultItem,
 } from '../api/devmind'
 
 interface CodeExplorerProps {
@@ -24,6 +27,12 @@ const SYMBOL_BADGE_STYLES: Record<string, string> = {
   type: 'bg-fuchsia-500/15 text-fuchsia-300',
 }
 
+const MATCH_BADGE_STYLES: Record<string, string> = {
+  hybrid: 'bg-emerald-500/15 text-emerald-300',
+  semantic: 'bg-indigo-500/15 text-indigo-300',
+  keyword: 'bg-amber-500/15 text-amber-300',
+}
+
 export function CodeExplorer({ token, repo, onBack }: CodeExplorerProps) {
   const [files, setFiles] = useState<CodeFileSummary[]>([])
   const [loadingFiles, setLoadingFiles] = useState(true)
@@ -32,9 +41,18 @@ export function CodeExplorer({ token, repo, onBack }: CodeExplorerProps) {
   const [loadingDetail, setLoadingDetail] = useState(false)
   const [activeSymbolId, setActiveSymbolId] = useState<string | null>(null)
   const [activeRange, setActiveRange] = useState<{ start: number; end: number } | null>(null)
+  const [searchQuery, setSearchQuery] = useState('')
+  const [searching, setSearching] = useState(false)
+  const [searchResults, setSearchResults] = useState<SearchResultItem[] | null>(null)
   const [error, setError] = useState<string | null>(null)
 
   const lineRefs = useRef<Record<number, HTMLDivElement | null>>({})
+
+  useEffect(() => {
+    if (!selectedFile || !activeRange) return
+    const targetEl = lineRefs.current[activeRange.start]
+    targetEl?.scrollIntoView?.({ behavior: 'smooth', block: 'center' })
+  }, [selectedFile, activeRange])
 
   useEffect(() => {
     let cancelled = false
@@ -71,11 +89,20 @@ export function CodeExplorer({ token, repo, onBack }: CodeExplorerProps) {
     }
   }, [token, repo.id])
 
-  async function handleSelectFile(fileId: string) {
+  async function handleSelectFile(
+    fileId: string,
+    targetRange: { start: number; end: number } | null = null,
+  ) {
+    if (selectedFile?.id === fileId) {
+      setActiveSymbolId(null)
+      setActiveRange(targetRange)
+      return
+    }
+
     setLoadingDetail(true)
     setError(null)
     setActiveSymbolId(null)
-    setActiveRange(null)
+    setActiveRange(targetRange)
     lineRefs.current = {}
 
     try {
@@ -91,8 +118,23 @@ export function CodeExplorer({ token, repo, onBack }: CodeExplorerProps) {
   function handleSelectSymbol(sym: CodeSymbol) {
     setActiveSymbolId(sym.id)
     setActiveRange({ start: sym.start_line, end: sym.end_line })
-    const targetEl = lineRefs.current[sym.start_line]
-    targetEl?.scrollIntoView?.({ behavior: 'smooth', block: 'center' })
+  }
+
+  async function handleSearch(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const trimmed = searchQuery.trim()
+    if (!trimmed) return
+
+    setSearching(true)
+    setError(null)
+    try {
+      const response = await searchRepositoryCode(token, repo.id, trimmed)
+      setSearchResults(response.results)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Code search failed')
+    } finally {
+      setSearching(false)
+    }
   }
 
   const filteredFiles = files.filter((file) =>
@@ -127,6 +169,83 @@ export function CodeExplorer({ token, repo, onBack }: CodeExplorerProps) {
           {error}
         </p>
       )}
+
+      {/* Smart Hybrid Code Search */}
+      <section className="rounded-xl border border-slate-800 bg-slate-900 p-4">
+        <form onSubmit={(e) => void handleSearch(e)} className="flex flex-col gap-2 sm:flex-row">
+          <input
+            type="text"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder="Smart code search (e.g. 'compute gradients via chain rule' or 'verify_password')..."
+            className="flex-1 rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white placeholder:text-slate-500 focus:border-indigo-500 focus:outline-none"
+          />
+          <div className="flex gap-2">
+            <button
+              type="submit"
+              disabled={searching || !searchQuery.trim()}
+              className="rounded-lg bg-indigo-600 px-4 py-2 text-xs font-medium text-white transition hover:bg-indigo-500 disabled:opacity-50 cursor-pointer"
+            >
+              {searching ? 'Searching...' : 'Search Code'}
+            </button>
+            {searchResults !== null && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSearchResults(null)
+                  setSearchQuery('')
+                }}
+                className="rounded-lg border border-slate-700 px-3 py-2 text-xs text-slate-300 hover:bg-slate-800 cursor-pointer"
+              >
+                Clear
+              </button>
+            )}
+          </div>
+        </form>
+
+        {searchResults !== null && (
+          <div className="mt-3 space-y-1.5 border-t border-slate-800 pt-3">
+            {searchResults.length === 0 ? (
+              <p className="text-xs text-slate-400">No matching code chunks found.</p>
+            ) : (
+              searchResults.map((hit) => {
+                const matchStyle =
+                  MATCH_BADGE_STYLES[hit.match_type] ?? 'bg-slate-700 text-slate-300'
+                return (
+                  <button
+                    key={hit.id}
+                    type="button"
+                    onClick={() =>
+                      void handleSelectFile(hit.file_id, {
+                        start: hit.start_line,
+                        end: hit.end_line,
+                      })
+                    }
+                    className="flex w-full flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-800 bg-slate-950/70 px-3 py-2 text-left text-xs transition hover:border-indigo-500/40 cursor-pointer"
+                  >
+                    <div className="min-w-0">
+                      <span className="font-mono text-indigo-300">{hit.file_path}</span>
+                      <span className="ml-2 text-slate-500">
+                        L{hit.start_line}&ndash;L{hit.end_line}
+                      </span>
+                      {hit.symbol_name && (
+                        <span className="ml-2 font-mono text-white">
+                          ({hit.symbol_name})
+                        </span>
+                      )}
+                    </div>
+                    <span
+                      className={`rounded-full px-2 py-0.5 text-[10px] font-medium ${matchStyle}`}
+                    >
+                      {hit.match_type}
+                    </span>
+                  </button>
+                )
+              })
+            )}
+          </div>
+        )}
+      </section>
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
         {/* Left Pane: File Tree List */}
