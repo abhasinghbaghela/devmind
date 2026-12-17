@@ -48,3 +48,8 @@ def get_gemini_api_key() -> str:
             "GEMINI_API_KEY is not set. Add it to your root .env file."
         )
     return api_key
+
+
+def get_gemini_chat_model() -> str:
+    """Return the Gemini model name used for RAG answers."""
+    return os.getenv("GEMINI_CHAT_MODEL", "gemini-3.5-flash-lite")

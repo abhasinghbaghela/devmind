@@ -78,6 +78,38 @@ export interface SearchResponse {
   results: SearchResultItem[]
 }
 
+export interface CitationItem {
+  file_id: string
+  file_path: string
+  start_line: number
+  end_line: number
+  symbol_name: string | null
+  verified: boolean
+}
+
+export interface Conversation {
+  id: string
+  repo_id: string
+  user_id: string
+  title: string
+  created_at: string
+}
+
+export interface ChatMessage {
+  id: string
+  conversation_id: string
+  role: 'user' | 'assistant' | string
+  content: string
+  citations_json: CitationItem[] | null
+  created_at: string
+}
+
+export interface StreamCallbacks {
+  onSources?: (sources: CitationItem[]) => void
+  onToken: (text: string) => void
+  onDone: (payload: { message_id: string; citations: CitationItem[] }) => void
+}
+
 async function extractErrorMessage(response: Response): Promise<string> {
   try {
     const body = (await response.json()) as {
@@ -229,4 +261,127 @@ export function searchRepositoryCode(
     },
     token,
   )
+}
+
+export function createConversation(
+  token: string,
+  repoId: string,
+  title?: string,
+): Promise<Conversation> {
+  return requestJson<Conversation>(
+    `/api/repositories/${repoId}/conversations`,
+    {
+      method: 'POST',
+      body: JSON.stringify(title ? { title } : {}),
+    },
+    token,
+  )
+}
+
+export function listConversations(
+  token: string,
+  repoId: string,
+): Promise<Conversation[]> {
+  return requestJson<Conversation[]>(
+    `/api/repositories/${repoId}/conversations`,
+    { method: 'GET' },
+    token,
+  )
+}
+
+export function deleteConversation(
+  token: string,
+  convId: string,
+): Promise<void> {
+  return requestJson<void>(
+    `/api/conversations/${convId}`,
+    { method: 'DELETE' },
+    token,
+  )
+}
+
+export function listMessages(
+  token: string,
+  convId: string,
+): Promise<ChatMessage[]> {
+  return requestJson<ChatMessage[]>(
+    `/api/conversations/${convId}/messages`,
+    { method: 'GET' },
+    token,
+  )
+}
+
+export async function streamConversationMessage(
+  token: string,
+  convId: string,
+  content: string,
+  callbacks: StreamCallbacks,
+  signal?: AbortSignal,
+): Promise<void> {
+  const response = await fetch(`${API_BASE_URL}/api/conversations/${convId}/messages`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify({ content }),
+    signal,
+  })
+
+  if (!response.ok) {
+    throw new Error(await extractErrorMessage(response))
+  }
+  if (!response.body) {
+    throw new Error('Streaming response body is unavailable')
+  }
+
+  const reader = response.body.getReader()
+  const decoder = new TextDecoder()
+  let buffer = ''
+
+  while (true) {
+    const { value, done } = await reader.read()
+    if (value) {
+      buffer += decoder.decode(value, { stream: true }).replace(/\r\n/g, '\n')
+    }
+
+    let boundary = buffer.indexOf('\n\n')
+    while (boundary !== -1) {
+      const frame = buffer.slice(0, boundary).trim()
+      buffer = buffer.slice(boundary + 2)
+
+      if (frame) {
+        let eventName = ''
+        let dataLine = ''
+        for (const line of frame.split('\n')) {
+          if (line.startsWith('event: ')) {
+            eventName = line.slice(7).trim()
+          } else if (line.startsWith('data: ')) {
+            dataLine = line.slice(6)
+          }
+        }
+
+        if (eventName && dataLine) {
+          const parsed = JSON.parse(dataLine) as Record<string, unknown>
+          if (eventName === 'sources') {
+            callbacks.onSources?.(parsed as unknown as CitationItem[])
+          } else if (eventName === 'token') {
+            callbacks.onToken(String(parsed.text ?? ''))
+          } else if (eventName === 'done') {
+            callbacks.onDone(
+              parsed as unknown as { message_id: string; citations: CitationItem[] },
+            )
+          } else if (eventName === 'error') {
+            throw new Error(String(parsed.detail ?? 'Streaming error'))
+          }
+        }
+      }
+
+      boundary = buffer.indexOf('\n\n')
+    }
+
+    if (done) {
+      break
+    }
+  }
 }

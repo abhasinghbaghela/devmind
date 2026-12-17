@@ -6,12 +6,15 @@ import {
   searchRepositoryCode,
 } from '../api/devmind'
 import type {
+  CitationItem,
   CodeFileDetail,
   CodeFileSummary,
   CodeSymbol,
   Repository,
   SearchResultItem,
 } from '../api/devmind'
+import { ChatPanel } from './ChatPanel'
+import type { ChatPanelHandle } from './ChatPanel'
 
 interface CodeExplorerProps {
   token: string
@@ -47,6 +50,7 @@ export function CodeExplorer({ token, repo, onBack }: CodeExplorerProps) {
   const [error, setError] = useState<string | null>(null)
 
   const lineRefs = useRef<Record<number, HTMLDivElement | null>>({})
+  const chatRef = useRef<ChatPanelHandle | null>(null)
 
   useEffect(() => {
     if (!selectedFile || !activeRange) return
@@ -353,36 +357,65 @@ export function CodeExplorer({ token, repo, onBack }: CodeExplorerProps) {
                 const isActive = activeSymbolId === sym.id
 
                 return (
-                  <button
+                  <div
                     key={sym.id}
-                    type="button"
-                    onClick={() => handleSelectSymbol(sym)}
-                    className={`w-full rounded-lg px-2.5 py-2 text-left transition cursor-pointer ${
+                    className={`rounded-lg px-2.5 py-2 transition ${
                       isActive
                         ? 'bg-indigo-600/20 border border-indigo-500/40'
                         : 'hover:bg-slate-800/70'
                     }`}
                   >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="truncate font-mono text-xs text-white">
-                        {sym.name}
-                      </span>
-                      <span
-                        className={`shrink-0 rounded px-1.5 py-0.5 text-[10px] font-medium ${badgeClass}`}
-                      >
-                        {sym.symbol_type}
-                      </span>
-                    </div>
-                    <div className="mt-0.5 text-[11px] text-slate-500">
-                      Lines {sym.start_line}&ndash;{sym.end_line}
-                    </div>
-                  </button>
+                    <button
+                      type="button"
+                      onClick={() => handleSelectSymbol(sym)}
+                      className="w-full text-left cursor-pointer"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="truncate font-mono text-xs text-white">
+                          {sym.name}
+                        </span>
+                        <span
+                          className={`shrink-0 rounded px-1.5 py-0.5 text-[10px] font-medium ${badgeClass}`}
+                        >
+                          {sym.symbol_type}
+                        </span>
+                      </div>
+                      <div className="mt-0.5 text-[11px] text-slate-500">
+                        Lines {sym.start_line}&ndash;{sym.end_line}
+                      </div>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        handleSelectSymbol(sym)
+                        chatRef.current?.askQuestion(
+                          `Explain what ${sym.symbol_type} "${sym.name}" in ${selectedFile.path} (lines ${sym.start_line}-${sym.end_line}) does, including its inputs, behavior, and any important details.`,
+                        )
+                      }}
+                      className="mt-1.5 rounded border border-indigo-500/30 bg-indigo-500/10 px-2 py-0.5 text-[10px] font-medium text-indigo-300 transition hover:bg-indigo-500/20 cursor-pointer"
+                    >
+                      Explain with AI
+                    </button>
+                  </div>
                 )
               })
             )}
           </div>
         </aside>
       </div>
+
+      <ChatPanel
+        ref={chatRef}
+        token={token}
+        repoId={repo.id}
+        repoName={repo.name}
+        onJumpToCitation={(citation: CitationItem) =>
+          void handleSelectFile(citation.file_id, {
+            start: citation.start_line,
+            end: citation.end_line,
+          })
+        }
+      />
     </div>
   )
 }

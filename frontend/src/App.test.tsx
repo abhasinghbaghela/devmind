@@ -12,6 +12,23 @@ function jsonResponse(body: unknown, status = 200) {
   }
 }
 
+function sseResponse(frames: string[]) {
+  const encoder = new TextEncoder()
+  const stream = new ReadableStream<Uint8Array>({
+    start(controller) {
+      for (const frame of frames) {
+        controller.enqueue(encoder.encode(frame))
+      }
+      controller.close()
+    },
+  })
+  return {
+    ok: true,
+    status: 200,
+    body: stream,
+  }
+}
+
 describe('DevMind App', () => {
   afterEach(() => {
     cleanup()
@@ -106,8 +123,10 @@ describe('DevMind App', () => {
   it('analyzes a repository and opens the AST code explorer', async () => {
     localStorage.setItem('devmind_token', 'fake-jwt-token')
 
-    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
-      const url = String(input)
+    const fetchMock = vi.fn(
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input)
+        const method = init?.method ?? 'GET'
       if (url.endsWith('/api/health')) {
         return jsonResponse({ status: 'ok', service: 'devmind-api', database: 'connected' })
       }
@@ -196,6 +215,28 @@ describe('DevMind App', () => {
           ],
         })
       }
+      if (url.endsWith('/api/repositories/repo-1/conversations')) {
+        if (method === 'POST') {
+          return jsonResponse(
+            {
+              id: 'conv-1',
+              repo_id: 'repo-1',
+              user_id: 'user-1',
+              title: 'What does greet do?',
+              created_at: '2026-12-14T00:00:00Z',
+            },
+            201,
+          )
+        }
+        return jsonResponse([])
+      }
+      if (url.endsWith('/api/conversations/conv-1/messages')) {
+        return sseResponse([
+          'event: sources\ndata: [{"file_id":"file-1","file_path":"micrograd/engine.py","start_line":1,"end_line":2,"symbol_name":"greet","verified":true}]\n\n',
+          'event: token\ndata: {"text":"The greet function returns hi."}\n\n',
+          'event: done\ndata: {"message_id":"msg-1","citations":[{"file_id":"file-1","file_path":"micrograd/engine.py","start_line":1,"end_line":2,"symbol_name":"greet","verified":true}]}\n\n',
+        ])
+      }
       throw new Error(`Unexpected fetch URL: ${url}`)
     })
 
@@ -229,5 +270,15 @@ describe('DevMind App', () => {
     await waitFor(() => {
       expect(screen.getByText('hybrid')).toBeInTheDocument()
     })
+
+    fireEvent.change(screen.getByPlaceholderText(/Ask how this codebase works/i), {
+      target: { value: 'What does greet do?' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Ask AI' }))
+
+    await waitFor(() => {
+      expect(screen.getByText('The greet function returns hi.')).toBeInTheDocument()
+    })
+    expect(screen.getByText('micrograd/engine.py:1-2')).toBeInTheDocument()
   })
 })

@@ -1,4 +1,5 @@
 from app.api.auth import router as auth_router
+from app.api.chat import router as chat_router
 from app.api.files import router as files_router
 from app.api.repositories import router as repositories_router
 from app.api.search import router as search_router
@@ -27,6 +28,7 @@ app.include_router(auth_router)
 app.include_router(repositories_router)
 app.include_router(files_router)
 app.include_router(search_router)
+app.include_router(chat_router)
 
 @app.get("/api/health")
 def health_check() -> JSONResponse:
