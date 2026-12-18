@@ -170,6 +170,11 @@ export function RepoDashboard({ token, user, onLogout }: RepoDashboardProps) {
     try {
       await deleteRepository(token, repoId)
       setRepos((prev) => prev.filter((item) => item.id !== repoId))
+      setActiveJobs((prev) => {
+        const next = { ...prev }
+        delete next[repoId]
+        return next
+      })
       if (exploringRepo?.id === repoId) {
         setExploringRepo(null)
       }
@@ -362,7 +367,7 @@ export function RepoDashboard({ token, user, onLogout }: RepoDashboardProps) {
                     <button
                       type="button"
                       onClick={() => void handleDelete(repo.id)}
-                      disabled={deletingId === repo.id || isAnalyzing}
+                      disabled={deletingId === repo.id}
                       className="rounded-lg border border-rose-500/30 px-3 py-1.5 text-xs font-medium text-rose-400 transition hover:bg-rose-500/10 disabled:opacity-50 cursor-pointer"
                     >
                       {deletingId === repo.id ? 'Deleting...' : 'Delete'}

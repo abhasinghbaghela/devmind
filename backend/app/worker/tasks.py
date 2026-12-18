@@ -70,8 +70,13 @@ def run_ingestion_job(job_id: str, db: Session) -> dict[str, object]:
     }
 
 
-@celery_app.task(name="devmind.analyze_repository")
-def analyze_repository_task(job_id: str) -> dict[str, object]:
-    """Celery task wrapper that opens an isolated DB session for run_ingestion_job."""
+def execute_ingestion_job(job_id: str) -> dict[str, object]:
+    """Open an isolated DB session and execute one ingestion job."""
     with SessionLocal() as db:
         return run_ingestion_job(job_id, db)
+
+
+@celery_app.task(name="devmind.analyze_repository")
+def analyze_repository_task(job_id: str) -> dict[str, object]:
+    """Celery task wrapper for distributed background workers."""
+    return execute_ingestion_job(job_id)

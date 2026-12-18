@@ -297,7 +297,7 @@ def test_analyze_inprocess_worker_mode_uses_background_tasks(
     monkeypatch.setenv("ASYNC_WORKER_MODE", "inprocess")
     executed: list[str] = []
     monkeypatch.setattr(
-        "app.api.files.analyze_repository_task",
+        "app.api.files.execute_ingestion_job",
         lambda job_id: executed.append(job_id),
     )
 

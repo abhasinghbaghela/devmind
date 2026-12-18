@@ -1,4 +1,5 @@
 import uuid
+from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, status
 from sqlalchemy import select
@@ -18,7 +19,10 @@ from app.schemas.code_explorer import (
     CodeSymbolResponse,
     IngestionJobResponse,
 )
-from app.worker.tasks import analyze_repository_task
+from app.worker.tasks import analyze_repository_task, execute_ingestion_job
+
+STALE_QUEUED_AGE = timedelta(seconds=60)
+STALE_RUNNING_AGE = timedelta(minutes=10)
 
 router = APIRouter(prefix="/api/repositories/{repo_id}", tags=["code-explorer"])
 
@@ -47,7 +51,23 @@ def analyze_repo_endpoint(
         .order_by(IngestionJob.created_at.desc())
     )
     if active_job is not None:
-        return active_job
+        now = datetime.now(timezone.utc)
+        created_at = active_job.created_at
+        if created_at.tzinfo is None:
+            created_at = created_at.replace(tzinfo=timezone.utc)
+        age = now - created_at
+        is_stale = (
+            (active_job.status == "queued" and age > STALE_QUEUED_AGE)
+            or (active_job.status == "running" and age > STALE_RUNNING_AGE)
+        )
+        if not is_stale:
+            return active_job
+
+        active_job.status = "failed"
+        active_job.current_step = "failed"
+        active_job.error_message = "Previous job timed out or worker restarted before completing."
+        active_job.finished_at = now
+        db.commit()
 
     job = IngestionJob(
         repo_id=repo.id,
@@ -63,7 +83,7 @@ def analyze_repo_endpoint(
     db.refresh(job)
 
     if get_async_worker_mode() == "inprocess":
-        background_tasks.add_task(analyze_repository_task, str(job.id))
+        background_tasks.add_task(execute_ingestion_job, str(job.id))
     else:
         try:
             analyze_repository_task.delay(str(job.id))
