@@ -351,6 +351,65 @@ describe('DevMind App', () => {
           suggested_fix: 'Return expected type from greet().',
         })
       }
+      if (url.endsWith('/api/repositories/repo-1/blast-radius')) {
+        return jsonResponse({
+          changed_files: ['micrograd/engine.py'],
+          unmatched_paths: [],
+          direct_impacted: [],
+          transitive_impacted: [],
+          impacted_tests: [],
+          affected_hotspots: [],
+          total_impacted_files: 0,
+          risk_level: 'medium',
+          risk_reasons: ['No matching test files detected for changed/impacted modules'],
+        })
+      }
+      if (url.endsWith('/api/repositories/repo-1/analyze-pr')) {
+        return jsonResponse({
+          repo_id: 'repo-1',
+          pr_number: 12,
+          title: 'Refactor greet helper',
+          author: 'danish',
+          state: 'open',
+          html_url: 'https://github.com/karpathy/micrograd/pull/12',
+          base_branch: 'master',
+          head_branch: 'feat/greet',
+          changed_files: [
+            {
+              filename: 'micrograd/engine.py',
+              status: 'modified',
+              additions: 2,
+              deletions: 1,
+              patch: '@@ -1 +1 @@',
+            },
+          ],
+          blast_radius: {
+            changed_files: ['micrograd/engine.py'],
+            unmatched_paths: [],
+            direct_impacted: [],
+            transitive_impacted: [],
+            impacted_tests: [],
+            affected_hotspots: [],
+            total_impacted_files: 0,
+            risk_level: 'medium',
+            risk_reasons: ['No matching test files detected for changed/impacted modules'],
+          },
+          ai_review: {
+            summary: 'Small refactor to greet() looks safe.',
+            overall_risk: 'low',
+            review_comments: [
+              {
+                file_path: 'micrograd/engine.py',
+                severity: 'low',
+                title: 'Add unit test for greet',
+                comment: 'No test file exercises greet().',
+                suggestion: 'Add pytest coverage for greet().',
+              },
+            ],
+            recommended_checks: ['Run pytest'],
+          },
+        })
+      }
       throw new Error(`Unexpected fetch URL: ${url}`)
     })
 
@@ -431,5 +490,22 @@ describe('DevMind App', () => {
     await waitFor(() => {
       expect(screen.getByText('Type mismatch in greet return value.')).toBeInTheDocument()
     })
+
+    fireEvent.click(screen.getByRole('button', { name: /PR & Blast Radius/i }))
+    fireEvent.click(screen.getByRole('button', { name: 'Calculate Blast Radius' }))
+
+    await waitFor(() => {
+      expect(screen.getByText('Blast Risk: medium')).toBeInTheDocument()
+    })
+
+    fireEvent.change(screen.getByPlaceholderText(/PR number/i), {
+      target: { value: '12' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Analyze PR' }))
+
+    await waitFor(() => {
+      expect(screen.getByText('PR #12: Refactor greet helper')).toBeInTheDocument()
+    })
+    expect(screen.getByText('Add unit test for greet')).toBeInTheDocument()
   })
 })

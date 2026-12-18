@@ -58,3 +58,9 @@ def get_gemini_chat_model() -> str:
 def get_redis_url() -> str:
     """Return the Redis URL used as Celery broker and result backend."""
     return os.getenv("REDIS_URL", "redis://localhost:6379/0")
+
+
+def get_github_token() -> str | None:
+    """Return optional GitHub token used to raise PR API rate limits."""
+    token = os.getenv("GITHUB_TOKEN", "").strip()
+    return token or None

@@ -103,3 +103,85 @@ class BugInvestigationResponse(BaseModel):
     suspect_locations: list[SuspectLocationItem]
     investigation_steps: list[str]
     suggested_fix: str
+
+
+class BlastRadiusRequest(BaseModel):
+    """Input list of changed file paths to simulate downstream impact."""
+
+    changed_paths: list[str] = Field(min_length=1, max_length=50)
+
+
+class ImpactedFileItem(BaseModel):
+    """Downstream dependent file reached by reverse-dependency BFS."""
+
+    file_id: str
+    path: str
+    language: str
+    hotspot_score: float
+    hop_distance: int
+    via_path: str
+
+
+class BlastRadiusResponse(BaseModel):
+    """Reverse-dependency impact summary for one or more changed files."""
+
+    changed_files: list[str]
+    unmatched_paths: list[str]
+    direct_impacted: list[ImpactedFileItem]
+    transitive_impacted: list[ImpactedFileItem]
+    impacted_tests: list[str]
+    affected_hotspots: list[ImpactedFileItem]
+    total_impacted_files: int
+    risk_level: str
+    risk_reasons: list[str]
+
+
+class AnalyzePRRequest(BaseModel):
+    """Pull request number or GitHub PR URL to fetch and analyze."""
+
+    pr_input: str = Field(min_length=1, max_length=500)
+
+
+class PRChangedFileItem(BaseModel):
+    """Summary of one file modified in a GitHub Pull Request."""
+
+    filename: str
+    status: str
+    additions: int
+    deletions: int
+    patch: str | None = None
+
+
+class PRReviewCommentItem(BaseModel):
+    """AI review comment anchored to a verified PR file."""
+
+    file_path: str
+    severity: Literal["high", "medium", "low"]
+    title: str
+    comment: str
+    suggestion: str
+
+
+class PRReviewSummaryItem(BaseModel):
+    """AI Pull Request review output combined with recommended verification checks."""
+
+    summary: str
+    overall_risk: Literal["low", "medium", "high"]
+    review_comments: list[PRReviewCommentItem]
+    recommended_checks: list[str]
+
+
+class PRAnalysisResponse(BaseModel):
+    """Complete Pull Request diff, BFS blast radius, and AI review report."""
+
+    repo_id: uuid.UUID
+    pr_number: int
+    title: str
+    author: str
+    state: str
+    html_url: str
+    base_branch: str
+    head_branch: str
+    changed_files: list[PRChangedFileItem]
+    blast_radius: BlastRadiusResponse
+    ai_review: PRReviewSummaryItem

@@ -227,6 +227,64 @@ export interface BugInvestigationResponse {
   suggested_fix: string
 }
 
+export interface ImpactedFileItem {
+  file_id: string
+  path: string
+  language: string
+  hotspot_score: number
+  hop_distance: number
+  via_path: string
+}
+
+export interface BlastRadiusResponse {
+  changed_files: string[]
+  unmatched_paths: string[]
+  direct_impacted: ImpactedFileItem[]
+  transitive_impacted: ImpactedFileItem[]
+  impacted_tests: string[]
+  affected_hotspots: ImpactedFileItem[]
+  total_impacted_files: number
+  risk_level: 'low' | 'medium' | 'high' | string
+  risk_reasons: string[]
+}
+
+export interface PRChangedFileItem {
+  filename: string
+  status: string
+  additions: number
+  deletions: number
+  patch: string | null
+}
+
+export interface PRReviewCommentItem {
+  file_path: string
+  severity: 'high' | 'medium' | 'low' | string
+  title: string
+  comment: string
+  suggestion: string
+}
+
+export interface PRReviewSummaryItem {
+  summary: string
+  overall_risk: 'low' | 'medium' | 'high' | string
+  review_comments: PRReviewCommentItem[]
+  recommended_checks: string[]
+}
+
+export interface PRAnalysisResponse {
+  repo_id: string
+  pr_number: number
+  title: string
+  author: string
+  state: string
+  html_url: string
+  base_branch: string
+  head_branch: string
+  changed_files: PRChangedFileItem[]
+  blast_radius: BlastRadiusResponse
+  ai_review: PRReviewSummaryItem
+}
+
 async function extractErrorMessage(response: Response): Promise<string> {
   try {
     const body = (await response.json()) as {
@@ -590,6 +648,36 @@ export function investigateRepositoryBug(
     {
       method: 'POST',
       body: JSON.stringify(payload),
+    },
+    token,
+  )
+}
+
+export function calculateBlastRadius(
+  token: string,
+  repoId: string,
+  changedPaths: string[],
+): Promise<BlastRadiusResponse> {
+  return requestJson<BlastRadiusResponse>(
+    `/api/repositories/${repoId}/blast-radius`,
+    {
+      method: 'POST',
+      body: JSON.stringify({ changed_paths: changedPaths }),
+    },
+    token,
+  )
+}
+
+export function analyzePullRequest(
+  token: string,
+  repoId: string,
+  prInput: string,
+): Promise<PRAnalysisResponse> {
+  return requestJson<PRAnalysisResponse>(
+    `/api/repositories/${repoId}/analyze-pr`,
+    {
+      method: 'POST',
+      body: JSON.stringify({ pr_input: prInput }),
     },
     token,
   )

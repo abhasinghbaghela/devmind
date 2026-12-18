@@ -7,6 +7,12 @@ from app.services.bug_investigation_service import (
     LLMSuspectLocation,
 )
 from app.services.git_service import ClonedRepoSnapshot, RepoFileData
+from app.services.github_pr_service import (
+    GitHubPRSnapshot,
+    LLMPRComment,
+    LLMPRReviewOutput,
+    PRChangedFile,
+)
 from app.services.llm_service import LLMError
 from app.services.review_service import LLMCodeReviewOutput, LLMReviewFinding
 
@@ -388,6 +394,182 @@ def test_investigate_bug_parses_traceback_verifies_locations_and_checks_ownershi
         client.post(
             f"/api/repositories/{repo_id}/investigate-bug",
             json={"error_text": "ZeroDivisionError"},
+            headers=other_headers,
+        ).status_code
+        == 404
+    )
+
+
+def test_blast_radius_and_analyze_pr_endpoints(
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Computes dependency blast radius offline and analyzes GitHub PR diffs with verified AI review."""
+    snapshot = ClonedRepoSnapshot(
+        branch="main",
+        commit_sha="d" * 40,
+        files=[
+            RepoFileData(
+                path="app/db.py",
+                language="python",
+                loc=4,
+                content="def get_conn():\n    return 'conn'\n",
+            ),
+            RepoFileData(
+                path="app/service.py",
+                language="python",
+                loc=4,
+                content="from app.db import get_conn\n\ndef load():\n    return get_conn()\n",
+            ),
+            RepoFileData(
+                path="app/routes.py",
+                language="python",
+                loc=4,
+                content="from app.service import load\n\ndef endpoint():\n    return load()\n",
+            ),
+            RepoFileData(
+                path="tests/test_service.py",
+                language="python",
+                loc=4,
+                content="from app.service import load\n\ndef test_load():\n    assert load() == 'conn'\n",
+            ),
+        ],
+    )
+    monkeypatch.setattr(
+        "app.services.ingestion_service.clone_and_scan_repository",
+        lambda _url: snapshot,
+    )
+    monkeypatch.setattr(
+        "app.services.ingestion_service.embed_texts",
+        lambda texts, task_type="RETRIEVAL_DOCUMENT": [
+            [0.1] * EMBEDDING_DIMENSIONS for _ in texts
+        ],
+    )
+
+    owner_headers = _register_and_login(client, "pr_owner@example.com")
+    other_headers = _register_and_login(client, "pr_other@example.com")
+
+    repo_id = client.post(
+        "/api/repositories",
+        json={"github_url": "https://github.com/example/pr_demo"},
+        headers=owner_headers,
+    ).json()["id"]
+
+    assert (
+        client.post(
+            f"/api/repositories/{repo_id}/analyze",
+            headers=owner_headers,
+        ).status_code
+        == 202
+    )
+
+    # Offline blast radius simulation for app/db.py
+    br_res = client.post(
+        f"/api/repositories/{repo_id}/blast-radius",
+        json={"changed_paths": ["app/db.py"]},
+        headers=owner_headers,
+    )
+    assert br_res.status_code == 200
+    br = br_res.json()
+    assert br["changed_files"] == ["app/db.py"]
+    assert [item["path"] for item in br["direct_impacted"]] == ["app/service.py"]
+    assert {item["path"] for item in br["transitive_impacted"]} == {
+        "app/routes.py",
+        "tests/test_service.py",
+    }
+    assert br["impacted_tests"] == ["tests/test_service.py"]
+
+    # Reject mismatched PR URL belonging to another repo
+    bad_pr = client.post(
+        f"/api/repositories/{repo_id}/analyze-pr",
+        json={"pr_input": "https://github.com/someone/else/pull/5"},
+        headers=owner_headers,
+    )
+    assert bad_pr.status_code == 422
+
+    # Mock GitHub API fetch + Gemini PR review
+    monkeypatch.setattr(
+        "app.api.insights.fetch_github_pull_request",
+        lambda owner, repo_name, pr_num: GitHubPRSnapshot(
+            pr_number=pr_num,
+            title="Update connection pool helper",
+            author="danish",
+            state="open",
+            html_url=f"https://github.com/{owner}/{repo_name}/pull/{pr_num}",
+            base_branch="main",
+            head_branch="feat/pool",
+            changed_files=[
+                PRChangedFile(
+                    filename="app/db.py",
+                    status="modified",
+                    additions=3,
+                    deletions=1,
+                    patch="@@ -1,2 +1,4 @@\n def get_conn():\n-    return 'conn'\n+    return 'pooled'",
+                )
+            ],
+        ),
+    )
+
+    def fake_pr_llm(
+        system_prompt: str,
+        user_prompt: str,
+        response_schema,
+    ):
+        assert "Update connection pool helper" in user_prompt
+        assert "app/service.py" in user_prompt
+        return LLMPRReviewOutput(
+            summary="Changing get_conn() return value affects app/service.py and tests.",
+            overall_risk="medium",
+            review_comments=[
+                LLMPRComment(
+                    file_path="app/db.py",
+                    severity="medium",
+                    title="Contract change in get_conn",
+                    comment="test_service.py asserts 'conn'.",
+                    suggestion="Update callers and assertions for the new pooled value.",
+                ),
+                LLMPRComment(
+                    file_path="app/imaginary.py",
+                    severity="high",
+                    title="Hallucinated file",
+                    comment="Must be stripped.",
+                    suggestion="Strip.",
+                ),
+            ],
+            recommended_checks=["Run pytest tests/test_service.py"],
+        )
+
+    monkeypatch.setattr(
+        "app.services.github_pr_service.generate_structured_json",
+        fake_pr_llm,
+    )
+
+    pr_res = client.post(
+        f"/api/repositories/{repo_id}/analyze-pr",
+        json={"pr_input": "7"},
+        headers=owner_headers,
+    )
+    assert pr_res.status_code == 200
+    pr_body = pr_res.json()
+    assert pr_body["pr_number"] == 7
+    assert pr_body["title"] == "Update connection pool helper"
+    assert pr_body["blast_radius"]["total_impacted_files"] == 3
+    assert len(pr_body["ai_review"]["review_comments"]) == 1
+    assert pr_body["ai_review"]["review_comments"][0]["file_path"] == "app/db.py"
+
+    # Cross-user ownership checks
+    assert (
+        client.post(
+            f"/api/repositories/{repo_id}/blast-radius",
+            json={"changed_paths": ["app/db.py"]},
+            headers=other_headers,
+        ).status_code
+        == 404
+    )
+    assert (
+        client.post(
+            f"/api/repositories/{repo_id}/analyze-pr",
+            json={"pr_input": "7"},
             headers=other_headers,
         ).status_code
         == 404

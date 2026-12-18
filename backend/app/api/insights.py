@@ -11,23 +11,108 @@ from app.models.code_symbol import CodeSymbol
 from app.models.file_dependency import FileDependency
 from app.models.user import User
 from app.schemas.insights import (
+    AnalyzePRRequest,
+    BlastRadiusRequest,
+    BlastRadiusResponse,
     BugInvestigationRequest,
     BugInvestigationResponse,
     CodeReviewResponse,
     CoverageInsightsResponse,
     CoveredFileItem,
+    ImpactedFileItem,
+    PRAnalysisResponse,
+    PRChangedFileItem,
+    PRReviewCommentItem,
+    PRReviewSummaryItem,
     ReviewFileRequest,
     ReviewFindingItem,
     SuspectLocationItem,
     UntestedHotspotItem,
 )
+from app.services.blast_radius_service import (
+    BlastRadiusFileInput,
+    BlastRadiusReport,
+    compute_blast_radius,
+)
 from app.services.bug_investigation_service import investigate_repository_bug
 from app.services.coverage_service import CoverageFileInput, compute_coverage_insights
 from app.services.embedding_service import EmbeddingError
+from app.services.github_pr_service import (
+    GitHubPRError,
+    PRInputError,
+    fetch_github_pull_request,
+    parse_pr_reference,
+    review_pull_request,
+)
 from app.services.llm_service import LLMError
 from app.services.review_service import review_code_file
 
 router = APIRouter(prefix="/api/repositories/{repo_id}", tags=["insights"])
+
+
+def _load_repo_files_and_edges(
+    repo_id: uuid.UUID,
+    db: Session,
+) -> tuple[list[CodeFile], list[tuple[str, str]]]:
+    files = list(
+        db.scalars(select(CodeFile).where(CodeFile.repo_id == repo_id)).all()
+    )
+    file_by_id = {f.id: f for f in files}
+    dep_rows = list(
+        db.scalars(
+            select(FileDependency).where(FileDependency.repo_id == repo_id)
+        ).all()
+    )
+    edges = [
+        (file_by_id[dep.source_file_id].path, file_by_id[dep.target_file_id].path)
+        for dep in dep_rows
+        if dep.source_file_id in file_by_id and dep.target_file_id in file_by_id
+    ]
+    return files, edges
+
+
+def _to_blast_radius_response(report: BlastRadiusReport) -> BlastRadiusResponse:
+    return BlastRadiusResponse(
+        changed_files=report.changed_files,
+        unmatched_paths=report.unmatched_paths,
+        direct_impacted=[
+            ImpactedFileItem(
+                file_id=item.file_id,
+                path=item.path,
+                language=item.language,
+                hotspot_score=item.hotspot_score,
+                hop_distance=item.hop_distance,
+                via_path=item.via_path,
+            )
+            for item in report.direct_impacted
+        ],
+        transitive_impacted=[
+            ImpactedFileItem(
+                file_id=item.file_id,
+                path=item.path,
+                language=item.language,
+                hotspot_score=item.hotspot_score,
+                hop_distance=item.hop_distance,
+                via_path=item.via_path,
+            )
+            for item in report.transitive_impacted
+        ],
+        impacted_tests=report.impacted_tests,
+        affected_hotspots=[
+            ImpactedFileItem(
+                file_id=item.file_id,
+                path=item.path,
+                language=item.language,
+                hotspot_score=item.hotspot_score,
+                hop_distance=item.hop_distance,
+                via_path=item.via_path,
+            )
+            for item in report.affected_hotspots
+        ],
+        total_impacted_files=report.total_impacted_files,
+        risk_level=report.risk_level,
+        risk_reasons=report.risk_reasons,
+    )
 
 
 @router.get("/coverage-insights", response_model=CoverageInsightsResponse)
@@ -44,21 +129,7 @@ def get_coverage_insights(
             detail="Repository must be analyzed before viewing coverage insights",
         )
 
-    files = list(
-        db.scalars(select(CodeFile).where(CodeFile.repo_id == repo.id)).all()
-    )
-    file_by_id = {f.id: f for f in files}
-
-    dep_rows = list(
-        db.scalars(
-            select(FileDependency).where(FileDependency.repo_id == repo.id)
-        ).all()
-    )
-    edges = [
-        (file_by_id[dep.source_file_id].path, file_by_id[dep.target_file_id].path)
-        for dep in dep_rows
-        if dep.source_file_id in file_by_id and dep.target_file_id in file_by_id
-    ]
+    files, edges = _load_repo_files_and_edges(repo.id, db)
 
     inputs = [
         CoverageFileInput(
@@ -272,4 +343,131 @@ def investigate_bug_endpoint(
         ],
         investigation_steps=result.investigation_steps,
         suggested_fix=result.suggested_fix,
+    )
+
+
+@router.post("/blast-radius", response_model=BlastRadiusResponse)
+def calculate_blast_radius_endpoint(
+    repo_id: uuid.UUID,
+    payload: BlastRadiusRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> BlastRadiusResponse:
+    """Calculate direct and transitive downstream impact for changed file paths."""
+    repo = get_owned_repository(repo_id, current_user, db)
+    if repo.status != "ready":
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Repository must be analyzed before computing blast radius",
+        )
+
+    files, edges = _load_repo_files_and_edges(repo.id, db)
+    inputs = [
+        BlastRadiusFileInput(
+            file_id=str(f.id),
+            path=f.path,
+            language=f.language,
+            loc=f.loc,
+            hotspot_score=f.hotspot_score,
+        )
+        for f in files
+    ]
+    report = compute_blast_radius(payload.changed_paths, inputs, edges)
+    return _to_blast_radius_response(report)
+
+
+@router.post("/analyze-pr", response_model=PRAnalysisResponse)
+def analyze_pull_request_endpoint(
+    repo_id: uuid.UUID,
+    payload: AnalyzePRRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> PRAnalysisResponse:
+    """Fetch a GitHub PR, compute its dependency blast radius, and run AI PR review."""
+    repo = get_owned_repository(repo_id, current_user, db)
+    if repo.status != "ready":
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Repository must be analyzed before analyzing pull requests",
+        )
+
+    try:
+        owner, repo_name, pr_number = parse_pr_reference(
+            repo.github_url, payload.pr_input
+        )
+    except PRInputError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail=str(exc),
+        ) from exc
+
+    try:
+        pr_snapshot = fetch_github_pull_request(owner, repo_name, pr_number)
+    except GitHubPRError as exc:
+        raise HTTPException(
+            status_code=exc.status_code,
+            detail=str(exc),
+        ) from exc
+
+    files, edges = _load_repo_files_and_edges(repo.id, db)
+    inputs = [
+        BlastRadiusFileInput(
+            file_id=str(f.id),
+            path=f.path,
+            language=f.language,
+            loc=f.loc,
+            hotspot_score=f.hotspot_score,
+        )
+        for f in files
+    ]
+    changed_paths = [f.filename for f in pr_snapshot.changed_files]
+    blast_report = compute_blast_radius(changed_paths, inputs, edges)
+
+    try:
+        ai_review = review_pull_request(
+            pr_snapshot=pr_snapshot,
+            blast_radius=blast_report,
+            indexed_paths=[f.path for f in files],
+        )
+    except LLMError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail="Could not generate PR review. Check your Gemini API key or quota.",
+        ) from exc
+
+    return PRAnalysisResponse(
+        repo_id=repo.id,
+        pr_number=pr_snapshot.pr_number,
+        title=pr_snapshot.title,
+        author=pr_snapshot.author,
+        state=pr_snapshot.state,
+        html_url=pr_snapshot.html_url,
+        base_branch=pr_snapshot.base_branch,
+        head_branch=pr_snapshot.head_branch,
+        changed_files=[
+            PRChangedFileItem(
+                filename=f.filename,
+                status=f.status,
+                additions=f.additions,
+                deletions=f.deletions,
+                patch=f.patch,
+            )
+            for f in pr_snapshot.changed_files
+        ],
+        blast_radius=_to_blast_radius_response(blast_report),
+        ai_review=PRReviewSummaryItem(
+            summary=ai_review.summary,
+            overall_risk=ai_review.overall_risk,
+            review_comments=[
+                PRReviewCommentItem(
+                    file_path=c.file_path,
+                    severity=c.severity,
+                    title=c.title,
+                    comment=c.comment,
+                    suggestion=c.suggestion,
+                )
+                for c in ai_review.review_comments
+            ],
+            recommended_checks=ai_review.recommended_checks,
+        ),
     )
