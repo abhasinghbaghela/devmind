@@ -1,8 +1,9 @@
 from types import SimpleNamespace
 
 import pytest
+from pydantic import BaseModel
 
-from app.services.llm_service import LLMError, stream_rag_answer
+from app.services.llm_service import LLMError, generate_structured_json, stream_rag_answer
 
 
 def test_stream_rag_answer_yields_tokens_and_passes_config(
@@ -46,3 +47,53 @@ def test_stream_rag_answer_raises_llm_error_when_key_missing(
 
     with pytest.raises(LLMError, match="GEMINI_API_KEY"):
         list(stream_rag_answer("sys", "usr"))
+
+
+class _DummyOutput(BaseModel):
+    label: str
+    score: int
+
+
+def test_generate_structured_json_uses_parsed_or_json_fallback(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Validates structured JSON responses and rejects invalid payloads cleanly."""
+    monkeypatch.setenv("GEMINI_API_KEY", "test-gemini-key")
+
+    class FakeModels:
+        def generate_content(self, model: str, contents: str, config):
+            assert config.response_mime_type == "application/json"
+            assert config.response_schema is _DummyOutput
+            return SimpleNamespace(
+                parsed=None,
+                text='```json\n{"label": "ok", "score": 7}\n```',
+            )
+
+    class FakeClient:
+        def __init__(self, api_key: str) -> None:
+            self.models = FakeModels()
+
+    monkeypatch.setattr("app.services.llm_service.genai.Client", FakeClient)
+
+    result = generate_structured_json("sys", "usr", _DummyOutput)
+    assert result == _DummyOutput(label="ok", score=7)
+
+
+def test_generate_structured_json_raises_on_invalid_json(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Raises LLMError if Gemini returns malformed JSON."""
+    monkeypatch.setenv("GEMINI_API_KEY", "test-gemini-key")
+
+    class FakeModels:
+        def generate_content(self, model: str, contents: str, config):
+            return SimpleNamespace(parsed=None, text="not-json")
+
+    class FakeClient:
+        def __init__(self, api_key: str) -> None:
+            self.models = FakeModels()
+
+    monkeypatch.setattr("app.services.llm_service.genai.Client", FakeClient)
+
+    with pytest.raises(LLMError, match="invalid structured JSON"):
+        generate_structured_json("sys", "usr", _DummyOutput)

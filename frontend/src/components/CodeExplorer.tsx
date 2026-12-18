@@ -16,6 +16,7 @@ import type {
 import { ArchitecturePanel } from './ArchitecturePanel'
 import { ChatPanel } from './ChatPanel'
 import type { ChatPanelHandle } from './ChatPanel'
+import { InsightsPanel } from './InsightsPanel'
 
 interface CodeExplorerProps {
   token: string
@@ -48,8 +49,11 @@ export function CodeExplorer({ token, repo, onBack }: CodeExplorerProps) {
   const [searchQuery, setSearchQuery] = useState('')
   const [searching, setSearching] = useState(false)
   const [searchResults, setSearchResults] = useState<SearchResultItem[] | null>(null)
-  const [activeTab, setActiveTab] = useState<'explorer' | 'architecture'>('explorer')
+  const [activeTab, setActiveTab] = useState<'explorer' | 'architecture' | 'insights'>(
+    'explorer',
+  )
   const [archVisited, setArchVisited] = useState(false)
+  const [insightsVisited, setInsightsVisited] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
   const lineRefs = useRef<Record<number, HTMLDivElement | null>>({})
@@ -195,6 +199,20 @@ export function CodeExplorer({ token, repo, onBack }: CodeExplorerProps) {
             }`}
           >
             Architecture &amp; Hotspots
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setActiveTab('insights')
+              setInsightsVisited(true)
+            }}
+            className={`rounded-lg px-3 py-1.5 text-xs font-medium transition cursor-pointer ${
+              activeTab === 'insights'
+                ? 'bg-indigo-600 text-white'
+                : 'border border-slate-700 text-slate-300 hover:bg-slate-800'
+            }`}
+          >
+            Code Review &amp; Insights
           </button>
         </div>
       </div>
@@ -465,6 +483,21 @@ export function CodeExplorer({ token, repo, onBack }: CodeExplorerProps) {
               chatRef.current?.askQuestion(
                 `Explain the architecture role and potential refactoring improvements for ${filePath} (flagged for: ${reasons.join(', ')}).`,
               )
+            }}
+          />
+        </div>
+      )}
+
+      {insightsVisited && (
+        <div className={activeTab === 'insights' ? 'block' : 'hidden'}>
+          <InsightsPanel
+            token={token}
+            repoId={repo.id}
+            files={files}
+            selectedFile={selectedFile}
+            onJumpToLocation={(fileId, range) => {
+              setActiveTab('explorer')
+              void handleSelectFile(fileId, range ?? null)
             }}
           />
         </div>

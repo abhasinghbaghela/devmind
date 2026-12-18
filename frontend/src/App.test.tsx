@@ -285,6 +285,72 @@ describe('DevMind App', () => {
           architecture_summary: '## Purpose\nMicrograd scalar autograd engine.',
         })
       }
+      if (url.endsWith('/api/repositories/repo-1/coverage-insights')) {
+        return jsonResponse({
+          repo_id: 'repo-1',
+          repo_name: 'karpathy/micrograd',
+          total_source_files: 1,
+          total_test_files: 0,
+          tested_source_files: 0,
+          untested_source_files: 1,
+          coverage_ratio_pct: 0.0,
+          test_files: [],
+          covered_files: [],
+          untested_hotspots: [
+            {
+              file_id: 'file-1',
+              path: 'micrograd/engine.py',
+              language: 'python',
+              loc: 2,
+              branch_count: 0,
+              in_degree: 0,
+              hotspot_score: 0.2,
+              reasons: ['2 lines of code'],
+            },
+          ],
+        })
+      }
+      if (url.endsWith('/api/repositories/repo-1/files/file-1/review')) {
+        return jsonResponse({
+          file_id: 'file-1',
+          path: 'micrograd/engine.py',
+          language: 'python',
+          loc: 2,
+          hotspot_score: 0.2,
+          symbol_name: null,
+          summary: 'Clean greeting helper.',
+          findings: [
+            {
+              severity: 'low',
+              category: 'maintainability',
+              title: 'Add return type hint',
+              start_line: 1,
+              end_line: 2,
+              explanation: 'Explicit return types clarify contracts.',
+              suggestion: 'Annotate greet() -> str.',
+            },
+          ],
+        })
+      }
+      if (url.endsWith('/api/repositories/repo-1/investigate-bug')) {
+        return jsonResponse({
+          repo_id: 'repo-1',
+          matched_traceback_files: ['micrograd/engine.py'],
+          likely_root_cause: 'Type mismatch in greet return value.',
+          confidence: 'high',
+          suspect_locations: [
+            {
+              file_id: 'file-1',
+              file_path: 'micrograd/engine.py',
+              start_line: 1,
+              end_line: 2,
+              reason: 'Returns literal string hi.',
+            },
+          ],
+          investigation_steps: ['Check callers expecting an int.'],
+          suggested_fix: 'Return expected type from greet().',
+        })
+      }
       throw new Error(`Unexpected fetch URL: ${url}`)
     })
 
@@ -342,6 +408,28 @@ describe('DevMind App', () => {
 
     await waitFor(() => {
       expect(screen.getByText('Micrograd scalar autograd engine.')).toBeInTheDocument()
+    })
+
+    fireEvent.click(screen.getByRole('button', { name: /Code Review & Insights/i }))
+
+    await waitFor(() => {
+      expect(screen.getByText('0%')).toBeInTheDocument()
+    })
+    expect(screen.getByText('Untested High-Risk Hotspots')).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Run AI Review' }))
+
+    await waitFor(() => {
+      expect(screen.getByText('Add return type hint')).toBeInTheDocument()
+    })
+
+    fireEvent.change(screen.getByPlaceholderText(/Paste Python\/JS stack trace/i), {
+      target: { value: 'TypeError in micrograd/engine.py:2' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Investigate Bug' }))
+
+    await waitFor(() => {
+      expect(screen.getByText('Type mismatch in greet return value.')).toBeInTheDocument()
     })
   })
 })

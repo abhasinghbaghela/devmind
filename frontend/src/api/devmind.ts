@@ -154,6 +154,79 @@ export interface ArchitectureSummaryResponse {
   architecture_summary: string
 }
 
+export interface CoveredFileItem {
+  file_id: string
+  path: string
+  language: string
+  loc: number
+  hotspot_score: number
+  matched_tests: string[]
+  match_reasons: string[]
+}
+
+export interface UntestedHotspotItem {
+  file_id: string
+  path: string
+  language: string
+  loc: number
+  branch_count: number
+  in_degree: number
+  hotspot_score: number
+  reasons: string[]
+}
+
+export interface CoverageInsightsResponse {
+  repo_id: string
+  repo_name: string
+  total_source_files: number
+  total_test_files: number
+  tested_source_files: number
+  untested_source_files: number
+  coverage_ratio_pct: number
+  test_files: string[]
+  covered_files: CoveredFileItem[]
+  untested_hotspots: UntestedHotspotItem[]
+}
+
+export interface ReviewFindingItem {
+  severity: 'high' | 'medium' | 'low' | string
+  category: 'bug' | 'security' | 'performance' | 'maintainability' | string
+  title: string
+  start_line: number
+  end_line: number
+  explanation: string
+  suggestion: string
+}
+
+export interface CodeReviewResponse {
+  file_id: string
+  path: string
+  language: string
+  loc: number
+  hotspot_score: number
+  symbol_name: string | null
+  summary: string
+  findings: ReviewFindingItem[]
+}
+
+export interface SuspectLocationItem {
+  file_id: string
+  file_path: string
+  start_line: number
+  end_line: number
+  reason: string
+}
+
+export interface BugInvestigationResponse {
+  repo_id: string
+  matched_traceback_files: string[]
+  likely_root_cause: string
+  confidence: 'high' | 'medium' | 'low' | string
+  suspect_locations: SuspectLocationItem[]
+  investigation_steps: string[]
+  suggested_fix: string
+}
+
 async function extractErrorMessage(response: Response): Promise<string> {
   try {
     const body = (await response.json()) as {
@@ -468,6 +541,56 @@ export function generateArchitectureSummary(
   return requestJson<ArchitectureSummaryResponse>(
     `/api/repositories/${repoId}/architecture/summary${query}`,
     { method: 'POST' },
+    token,
+  )
+}
+
+export function getCoverageInsights(
+  token: string,
+  repoId: string,
+): Promise<CoverageInsightsResponse> {
+  return requestJson<CoverageInsightsResponse>(
+    `/api/repositories/${repoId}/coverage-insights`,
+    { method: 'GET' },
+    token,
+  )
+}
+
+export function reviewRepositoryFile(
+  token: string,
+  repoId: string,
+  fileId: string,
+  options?: { symbolId?: string; focus?: string },
+): Promise<CodeReviewResponse> {
+  const payload: Record<string, string> = {}
+  if (options?.symbolId) payload.symbol_id = options.symbolId
+  if (options?.focus?.trim()) payload.focus = options.focus.trim()
+
+  return requestJson<CodeReviewResponse>(
+    `/api/repositories/${repoId}/files/${fileId}/review`,
+    {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    },
+    token,
+  )
+}
+
+export function investigateRepositoryBug(
+  token: string,
+  repoId: string,
+  errorText: string,
+  filePath?: string,
+): Promise<BugInvestigationResponse> {
+  const payload: Record<string, string> = { error_text: errorText }
+  if (filePath?.trim()) payload.file_path = filePath.trim()
+
+  return requestJson<BugInvestigationResponse>(
+    `/api/repositories/${repoId}/investigate-bug`,
+    {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    },
     token,
   )
 }
