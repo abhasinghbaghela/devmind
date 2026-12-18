@@ -110,6 +110,43 @@ export interface StreamCallbacks {
   onDone: (payload: { message_id: string; citations: CitationItem[] }) => void
 }
 
+export interface ArchitectureEdge {
+  source_file_id: string
+  source_path: string
+  target_file_id: string
+  target_path: string
+  import_name: string
+}
+
+export interface HotspotFileItem {
+  file_id: string
+  path: string
+  language: string
+  loc: number
+  branch_count: number
+  in_degree: number
+  out_degree: number
+  hotspot_score: number
+  reasons: string[]
+}
+
+export interface ArchitectureResponse {
+  repo_id: string
+  repo_name: string
+  total_files: number
+  total_edges: number
+  language_breakdown: Record<string, number>
+  cycles: string[][]
+  mermaid_diagram: string
+  edges: ArchitectureEdge[]
+  hotspots: HotspotFileItem[]
+  architecture_summary: string | null
+}
+
+export interface ArchitectureSummaryResponse {
+  architecture_summary: string
+}
+
 async function extractErrorMessage(response: Response): Promise<string> {
   try {
     const body = (await response.json()) as {
@@ -384,4 +421,28 @@ export async function streamConversationMessage(
       break
     }
   }
+}
+
+export function getRepositoryArchitecture(
+  token: string,
+  repoId: string,
+): Promise<ArchitectureResponse> {
+  return requestJson<ArchitectureResponse>(
+    `/api/repositories/${repoId}/architecture`,
+    { method: 'GET' },
+    token,
+  )
+}
+
+export function generateArchitectureSummary(
+  token: string,
+  repoId: string,
+  refresh = false,
+): Promise<ArchitectureSummaryResponse> {
+  const query = refresh ? '?refresh=true' : ''
+  return requestJson<ArchitectureSummaryResponse>(
+    `/api/repositories/${repoId}/architecture/summary${query}`,
+    { method: 'POST' },
+    token,
+  )
 }

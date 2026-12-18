@@ -105,20 +105,27 @@ def _collect_js_ts_symbols(node: Node, symbols: list[ParsedSymbol]) -> None:
         _collect_js_ts_symbols(child, symbols)
 
 
-def extract_symbols(content: str, language: str) -> list[ParsedSymbol]:
-    """Parse source code with Tree-sitter and return sorted code symbols."""
+def parse_tree(content: str, language: str) -> Node | None:
+    """Parse source code with Tree-sitter and return the root AST Node."""
     lang_obj = _LANGUAGES.get(language)
     if lang_obj is None or not content.strip():
-        return []
+        return None
 
     parser = Parser(lang_obj)
-    tree = parser.parse(content.encode("utf-8"))
+    return parser.parse(content.encode("utf-8")).root_node
+
+
+def extract_symbols(content: str, language: str) -> list[ParsedSymbol]:
+    """Parse source code with Tree-sitter and return sorted code symbols."""
+    root_node = parse_tree(content, language)
+    if root_node is None:
+        return []
 
     symbols: list[ParsedSymbol] = []
     if language == "python":
-        _collect_python_symbols(tree.root_node, symbols)
+        _collect_python_symbols(root_node, symbols)
     else:
-        _collect_js_ts_symbols(tree.root_node, symbols)
+        _collect_js_ts_symbols(root_node, symbols)
 
     symbols.sort(key=lambda item: (item.start_line, item.end_line))
     return symbols

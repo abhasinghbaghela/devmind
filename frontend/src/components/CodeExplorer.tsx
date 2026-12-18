@@ -13,6 +13,7 @@ import type {
   Repository,
   SearchResultItem,
 } from '../api/devmind'
+import { ArchitecturePanel } from './ArchitecturePanel'
 import { ChatPanel } from './ChatPanel'
 import type { ChatPanelHandle } from './ChatPanel'
 
@@ -47,6 +48,8 @@ export function CodeExplorer({ token, repo, onBack }: CodeExplorerProps) {
   const [searchQuery, setSearchQuery] = useState('')
   const [searching, setSearching] = useState(false)
   const [searchResults, setSearchResults] = useState<SearchResultItem[] | null>(null)
+  const [activeTab, setActiveTab] = useState<'explorer' | 'architecture'>('explorer')
+  const [archVisited, setArchVisited] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
   const lineRefs = useRef<Record<number, HTMLDivElement | null>>({})
@@ -166,6 +169,34 @@ export function CodeExplorer({ token, repo, onBack }: CodeExplorerProps) {
             </p>
           </div>
         </div>
+
+        <div className="flex gap-2">
+          <button
+            type="button"
+            onClick={() => setActiveTab('explorer')}
+            className={`rounded-lg px-3 py-1.5 text-xs font-medium transition cursor-pointer ${
+              activeTab === 'explorer'
+                ? 'bg-indigo-600 text-white'
+                : 'border border-slate-700 text-slate-300 hover:bg-slate-800'
+            }`}
+          >
+            Code &amp; AI Chat
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setActiveTab('architecture')
+              setArchVisited(true)
+            }}
+            className={`rounded-lg px-3 py-1.5 text-xs font-medium transition cursor-pointer ${
+              activeTab === 'architecture'
+                ? 'bg-indigo-600 text-white'
+                : 'border border-slate-700 text-slate-300 hover:bg-slate-800'
+            }`}
+          >
+            Architecture &amp; Hotspots
+          </button>
+        </div>
       </div>
 
       {error && (
@@ -173,6 +204,8 @@ export function CodeExplorer({ token, repo, onBack }: CodeExplorerProps) {
           {error}
         </p>
       )}
+
+      <div className={activeTab === 'explorer' ? 'space-y-4' : 'hidden'}>
 
       {/* Smart Hybrid Code Search */}
       <section className="rounded-xl border border-slate-800 bg-slate-900 p-4">
@@ -416,6 +449,26 @@ export function CodeExplorer({ token, repo, onBack }: CodeExplorerProps) {
           })
         }
       />
+      </div>
+
+      {archVisited && (
+        <div className={activeTab === 'architecture' ? 'block' : 'hidden'}>
+          <ArchitecturePanel
+            token={token}
+            repoId={repo.id}
+            onOpenFile={(fileId) => {
+              setActiveTab('explorer')
+              void handleSelectFile(fileId)
+            }}
+            onAskAboutFile={(filePath, reasons) => {
+              setActiveTab('explorer')
+              chatRef.current?.askQuestion(
+                `Explain the architecture role and potential refactoring improvements for ${filePath} (flagged for: ${reasons.join(', ')}).`,
+              )
+            }}
+          />
+        </div>
+      )}
     </div>
   )
 }

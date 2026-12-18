@@ -8,9 +8,11 @@ from sqlalchemy.orm import Session
 from app.models.code_chunk import CodeChunk
 from app.models.code_file import CodeFile
 from app.models.code_symbol import CodeSymbol
+from app.models.file_dependency import FileDependency
 from app.models.repository import Repository
 from app.services.ast_parser import extract_symbols
 from app.services.chunker import CodeChunkData, chunk_source_file
+from app.services.dependency_graph import build_dependency_analysis
 from app.services.embedding_service import EmbeddingError, embed_texts
 from app.services.git_service import GitCloneError, clone_and_scan_repository
 
@@ -41,11 +43,18 @@ def analyze_repository(repo: Repository, db: Session) -> IngestionSummary:
         raise
 
     file_rows: list[CodeFile] = []
+    file_id_by_path: dict[str, uuid.UUID] = {}
     symbol_rows: list[CodeSymbol] = []
     pending_chunks: list[tuple[uuid.UUID, CodeChunkData]] = []
 
+    edges, metrics_by_path, _ = build_dependency_analysis(
+        [(item.path, item.language, item.loc, item.content) for item in snapshot.files]
+    )
+
     for item in snapshot.files:
         file_id = uuid.uuid4()
+        file_id_by_path[item.path] = file_id
+        metrics = metrics_by_path[item.path]
         file_rows.append(
             CodeFile(
                 id=file_id,
@@ -54,6 +63,10 @@ def analyze_repository(repo: Repository, db: Session) -> IngestionSummary:
                 language=item.language,
                 loc=item.loc,
                 content=item.content,
+                branch_count=metrics.branch_count,
+                in_degree=metrics.in_degree,
+                out_degree=metrics.out_degree,
+                hotspot_score=metrics.hotspot_score,
             )
         )
 
@@ -106,8 +119,17 @@ def analyze_repository(repo: Repository, db: Session) -> IngestionSummary:
         )
         for (file_id, chunk), vector in zip(pending_chunks, vectors, strict=True)
     ]
+    dependency_rows = [
+        FileDependency(
+            repo_id=repo.id,
+            source_file_id=file_id_by_path[edge.source_path],
+            target_file_id=file_id_by_path[edge.target_path],
+            import_name=edge.import_name,
+        )
+        for edge in edges
+    ]
 
-    # Clear previous snapshot files (CASCADE removes old code_symbols and code_chunks)
+    # Clear previous snapshot files (CASCADE removes symbols, chunks, and dependencies)
     db.execute(delete(CodeFile).where(CodeFile.repo_id == repo.id))
     db.flush()
 
@@ -118,12 +140,15 @@ def analyze_repository(repo: Repository, db: Session) -> IngestionSummary:
         db.add_all(symbol_rows)
     if chunk_rows:
         db.add_all(chunk_rows)
+    if dependency_rows:
+        db.add_all(dependency_rows)
 
     repo.status = "ready"
     repo.default_branch = snapshot.branch
     repo.commit_sha = snapshot.commit_sha
     repo.last_indexed_at = datetime.now(timezone.utc)
     repo.error_message = None
+    repo.architecture_summary = None  # Invalidate cached overview for new snapshot
 
     db.commit()
     db.refresh(repo)

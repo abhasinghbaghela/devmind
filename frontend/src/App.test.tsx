@@ -237,6 +237,37 @@ describe('DevMind App', () => {
           'event: done\ndata: {"message_id":"msg-1","citations":[{"file_id":"file-1","file_path":"micrograd/engine.py","start_line":1,"end_line":2,"symbol_name":"greet","verified":true}]}\n\n',
         ])
       }
+      if (url.endsWith('/api/repositories/repo-1/architecture')) {
+        return jsonResponse({
+          repo_id: 'repo-1',
+          repo_name: 'karpathy/micrograd',
+          total_files: 1,
+          total_edges: 0,
+          language_breakdown: { python: 1 },
+          cycles: [],
+          mermaid_diagram: 'flowchart LR\n    empty["No internal module imports detected"]',
+          edges: [],
+          hotspots: [
+            {
+              file_id: 'file-1',
+              path: 'micrograd/engine.py',
+              language: 'python',
+              loc: 2,
+              branch_count: 0,
+              in_degree: 0,
+              out_degree: 0,
+              hotspot_score: 0.2,
+              reasons: ['2 lines of code'],
+            },
+          ],
+          architecture_summary: null,
+        })
+      }
+      if (url.endsWith('/api/repositories/repo-1/architecture/summary')) {
+        return jsonResponse({
+          architecture_summary: '## Purpose\nMicrograd scalar autograd engine.',
+        })
+      }
       throw new Error(`Unexpected fetch URL: ${url}`)
     })
 
@@ -280,5 +311,17 @@ describe('DevMind App', () => {
       expect(screen.getByText('The greet function returns hi.')).toBeInTheDocument()
     })
     expect(screen.getByText('micrograd/engine.py:1-2')).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: /Architecture & Hotspots/i }))
+
+    await waitFor(() => {
+      expect(screen.getByText('Score 0.2')).toBeInTheDocument()
+    })
+
+    fireEvent.click(screen.getByRole('button', { name: 'Generate AI Overview' }))
+
+    await waitFor(() => {
+      expect(screen.getByText('Micrograd scalar autograd engine.')).toBeInTheDocument()
+    })
   })
 })
