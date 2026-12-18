@@ -4,6 +4,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user, get_db
+from app.core.rate_limit import rate_limit
 from app.models.user import User
 from app.schemas.auth import (
     LoginRequest,
@@ -24,6 +25,7 @@ router = APIRouter(prefix="/api/auth", tags=["auth"])
     "/register",
     response_model=UserResponse,
     status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(rate_limit("auth:register", max_requests=10, window_seconds=60))],
 )
 def register(payload: RegisterRequest, db: Session = Depends(get_db)) -> User:
     """Create a new user account with a hashed password."""
@@ -53,7 +55,11 @@ def register(payload: RegisterRequest, db: Session = Depends(get_db)) -> User:
     return user
 
 
-@router.post("/login", response_model=TokenResponse)
+@router.post(
+    "/login",
+    response_model=TokenResponse,
+    dependencies=[Depends(rate_limit("auth:login", max_requests=15, window_seconds=60))],
+)
 def login(payload: LoginRequest, db: Session = Depends(get_db)) -> TokenResponse:
     """Authenticate email + password and issue a signed Bearer JWT."""
     user = db.scalar(select(User).where(User.email == payload.email))

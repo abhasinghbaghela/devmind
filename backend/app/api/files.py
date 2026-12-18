@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user, get_db
 from app.api.repositories import get_owned_repository
+from app.core.rate_limit import rate_limit
 from app.models.code_file import CodeFile
 from app.models.code_symbol import CodeSymbol
 from app.models.ingestion_job import IngestionJob
@@ -25,6 +26,7 @@ router = APIRouter(prefix="/api/repositories/{repo_id}", tags=["code-explorer"])
     "/analyze",
     response_model=IngestionJobResponse,
     status_code=status.HTTP_202_ACCEPTED,
+    dependencies=[Depends(rate_limit("repo:analyze", max_requests=10, window_seconds=60, per_user=True))],
 )
 def analyze_repo_endpoint(
     repo_id: uuid.UUID,

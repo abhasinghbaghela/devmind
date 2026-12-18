@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session
 
 from app.api.deps import get_db
 from app.core.database import engine
+from app.core.rate_limit import rate_limiter
 from app.main import app
 from app.worker.tasks import run_ingestion_job
 
@@ -30,6 +31,7 @@ def client(
     monkeypatch: pytest.MonkeyPatch,
 ) -> Generator[TestClient, None, None]:
     """Provide a FastAPI TestClient wired to the isolated test db_session."""
+    rate_limiter.reset()
     monkeypatch.setenv("JWT_SECRET_KEY", "integration-test-secret-key-at-least-32-bytes")
     monkeypatch.setattr(
         "app.api.files.analyze_repository_task.delay",

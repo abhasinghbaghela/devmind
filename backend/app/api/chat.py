@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user, get_db
 from app.api.repositories import get_owned_repository
+from app.core.rate_limit import rate_limit
 from app.models.conversation import Conversation
 from app.models.message import Message
 from app.models.repository import Repository
@@ -144,7 +145,10 @@ def list_messages(
     return list(db.scalars(statement).all())
 
 
-@router.post("/conversations/{conv_id}/messages")
+@router.post(
+    "/conversations/{conv_id}/messages",
+    dependencies=[Depends(rate_limit("ai:chat", max_requests=25, window_seconds=60, per_user=True))],
+)
 def send_message_stream(
     conv_id: uuid.UUID,
     payload: MessageCreateRequest,

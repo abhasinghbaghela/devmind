@@ -1,0 +1,81 @@
+{
+  "retrieval_cases": [
+    {
+      "query": "How does password hashing verify user credentials?",
+      "expected_paths": ["app/services/auth_service.py"],
+      "semantic_ranking": ["app/api/auth.py", "app/services/auth_service.py", "app/models/user.py", "app/main.py"],
+      "keyword_ranking": ["app/services/auth_service.py", "tests/unit/test_auth_service.py", "app/api/auth.py"]
+    },
+    {
+      "query": "verify_citations line bounds check",
+      "expected_paths": ["app/services/rag_service.py"],
+      "semantic_ranking": ["app/api/chat.py", "app/services/llm_service.py", "app/services/rag_service.py", "app/schemas/chat.py"],
+      "keyword_ranking": ["app/services/rag_service.py", "app/api/chat.py"]
+    },
+    {
+      "query": "reverse dependency BFS blast radius",
+      "expected_paths": ["app/services/blast_radius_service.py"],
+      "semantic_ranking": ["app/services/dependency_graph.py", "app/services/blast_radius_service.py", "app/api/architecture.py"],
+      "keyword_ranking": ["app/services/blast_radius_service.py", "app/api/insights.py"]
+    },
+    {
+      "query": "Celery worker background repository ingestion task",
+      "expected_paths": ["app/worker/tasks.py"],
+      "semantic_ranking": ["app/services/ingestion_service.py", "app/worker/tasks.py", "app/api/files.py"],
+      "keyword_ranking": ["app/worker/tasks.py", "app/worker/celery_app.py"]
+    },
+    {
+      "query": "pgvector HNSW cosine distance search",
+      "expected_paths": ["app/services/search_service.py"],
+      "semantic_ranking": ["app/models/code_chunk.py", "app/services/search_service.py", "app/services/embedding_service.py"],
+      "keyword_ranking": ["app/services/search_service.py", "app/api/search.py"]
+    },
+    {
+      "query": "detect circular imports in repository dependency graph",
+      "expected_paths": ["app/services/dependency_graph.py"],
+      "semantic_ranking": ["app/api/architecture.py", "app/services/dependency_graph.py", "app/models/file_dependency.py"],
+      "keyword_ranking": ["app/services/dependency_graph.py", "app/services/ingestion_service.py"]
+    }
+  ],
+  "citation_cases": [
+    {
+      "answer_text": "Auth verifies passwords in [app/services/auth_service.py:12-20] and calls [app/ghost/hallucinated.py:1-5].",
+      "file_bounds": {
+        "app/services/auth_service.py": 45
+      },
+      "retrieved_sources": [],
+      "expected_valid": [
+        {"file_path": "app/services/auth_service.py", "start_line": 12, "end_line": 20}
+      ],
+      "expected_rejected": [
+        {"file_path": "app/ghost/hallucinated.py", "start_line": 1, "end_line": 5}
+      ]
+    },
+    {
+      "answer_text": "Check [app/api/files.py:24-40] and nonexistent lines [app/api/files.py:999-1010].",
+      "file_bounds": {
+        "app/api/files.py": 130
+      },
+      "retrieved_sources": [],
+      "expected_valid": [
+        {"file_path": "app/api/files.py", "start_line": 24, "end_line": 40}
+      ],
+      "expected_rejected": [
+        {"file_path": "app/api/files.py", "start_line": 999, "end_line": 1010}
+      ]
+    },
+    {
+      "answer_text": "The endpoint validates ownership before returning file details.",
+      "file_bounds": {
+        "app/api/repositories.py": 95
+      },
+      "retrieved_sources": [
+        {"file_path": "app/api/repositories.py", "start_line": 15, "end_line": 30, "symbol_name": "get_owned_repository"}
+      ],
+      "expected_valid": [
+        {"file_path": "app/api/repositories.py", "start_line": 15, "end_line": 30}
+      ],
+      "expected_rejected": []
+    }
+  ]
+}

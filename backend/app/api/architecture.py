@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user, get_db
 from app.api.repositories import get_owned_repository
+from app.core.rate_limit import rate_limit
 from app.models.code_file import CodeFile
 from app.models.code_symbol import CodeSymbol
 from app.models.file_dependency import FileDependency
@@ -126,7 +127,11 @@ def get_repository_architecture(
     )
 
 
-@router.post("/architecture/summary", response_model=ArchitectureSummaryResponse)
+@router.post(
+    "/architecture/summary",
+    response_model=ArchitectureSummaryResponse,
+    dependencies=[Depends(rate_limit("ai:architecture_summary", max_requests=15, window_seconds=60, per_user=True))],
+)
 def generate_architecture_summary(
     repo_id: uuid.UUID,
     refresh: bool = Query(default=False),
