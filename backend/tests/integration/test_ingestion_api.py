@@ -287,3 +287,27 @@ def test_async_job_queuing_idempotency_and_job_isolation(
     # Bob cannot inspect Alice's job or repo jobs
     assert client.get(f"/api/jobs/{job_id}", headers=bob).status_code == 404
     assert client.get(f"/api/repositories/{repo_id}/jobs", headers=bob).status_code == 404
+
+
+def test_analyze_inprocess_worker_mode_uses_background_tasks(
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Runs ingestion via FastAPI BackgroundTasks without Redis when ASYNC_WORKER_MODE=inprocess."""
+    monkeypatch.setenv("ASYNC_WORKER_MODE", "inprocess")
+    executed: list[str] = []
+    monkeypatch.setattr(
+        "app.api.files.analyze_repository_task",
+        lambda job_id: executed.append(job_id),
+    )
+
+    headers = _register_and_login(client, "inproc@example.com")
+    repo_id = client.post(
+        "/api/repositories",
+        json={"github_url": "https://github.com/example/inproc_demo"},
+        headers=headers,
+    ).json()["id"]
+
+    res = client.post(f"/api/repositories/{repo_id}/analyze", headers=headers)
+    assert res.status_code == 202
+    assert executed == [res.json()["id"]]

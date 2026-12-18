@@ -1,11 +1,12 @@
 import uuid
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user, get_db
 from app.api.repositories import get_owned_repository
+from app.core.config import get_async_worker_mode
 from app.core.rate_limit import rate_limit
 from app.models.code_file import CodeFile
 from app.models.code_symbol import CodeSymbol
@@ -30,6 +31,7 @@ router = APIRouter(prefix="/api/repositories/{repo_id}", tags=["code-explorer"])
 )
 def analyze_repo_endpoint(
     repo_id: uuid.UUID,
+    background_tasks: BackgroundTasks,
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> IngestionJob:
@@ -60,19 +62,22 @@ def analyze_repo_endpoint(
     db.commit()
     db.refresh(job)
 
-    try:
-        analyze_repository_task.delay(str(job.id))
-    except Exception as exc:
-        job.status = "failed"
-        job.current_step = "failed"
-        job.error_message = "Background queue (Redis) is unavailable"
-        repo.status = "failed"
-        repo.error_message = job.error_message
-        db.commit()
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="Background queue is unavailable. Ensure Redis is running.",
-        ) from exc
+    if get_async_worker_mode() == "inprocess":
+        background_tasks.add_task(analyze_repository_task, str(job.id))
+    else:
+        try:
+            analyze_repository_task.delay(str(job.id))
+        except Exception as exc:
+            job.status = "failed"
+            job.current_step = "failed"
+            job.error_message = "Background queue (Redis) is unavailable"
+            repo.status = "failed"
+            repo.error_message = job.error_message
+            db.commit()
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="Background queue is unavailable. Ensure Redis is running.",
+            ) from exc
 
     return job
 

@@ -68,3 +68,9 @@ def get_github_token() -> str | None:
     """Return optional GitHub token used to raise PR API rate limits."""
     token = os.getenv("GITHUB_TOKEN", "").strip()
     return token or None
+
+
+def get_async_worker_mode() -> str:
+    """Return async ingestion mode: 'celery' (Redis worker) or 'inprocess' (BackgroundTasks)."""
+    mode = os.getenv("ASYNC_WORKER_MODE", "celery").strip().lower()
+    return mode if mode in {"celery", "inprocess"} else "celery"
