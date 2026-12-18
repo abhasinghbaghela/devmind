@@ -71,14 +71,22 @@ def test_analyze_lists_files_and_returns_symbol_details(
         f"/api/repositories/{repo_id}/analyze",
         headers=headers,
     )
-    assert analyze_res.status_code == 200
-    body = analyze_res.json()
-    assert body["files_indexed"] == 2
-    assert body["symbols_indexed"] == 2
-    assert body["chunks_indexed"] == 2
-    assert body["repository"]["status"] == "ready"
-    assert body["repository"]["default_branch"] == "main"
-    assert body["repository"]["commit_sha"] == "a" * 40
+    assert analyze_res.status_code == 202
+    job_id = analyze_res.json()["id"]
+
+    job_res = client.get(f"/api/jobs/{job_id}", headers=headers)
+    assert job_res.status_code == 200
+    job = job_res.json()
+    assert job["status"] == "completed"
+    assert job["progress_pct"] == 100
+    assert job["files_indexed"] == 2
+    assert job["symbols_indexed"] == 2
+    assert job["chunks_indexed"] == 2
+
+    repo_state = client.get(f"/api/repositories/{repo_id}", headers=headers).json()
+    assert repo_state["status"] == "ready"
+    assert repo_state["default_branch"] == "main"
+    assert repo_state["commit_sha"] == "a" * 40
 
     files_res = client.get(f"/api/repositories/{repo_id}/files", headers=headers)
     assert files_res.status_code == 200
@@ -129,9 +137,10 @@ def test_reanalyze_replaces_previous_snapshot(
     first = client.post(f"/api/repositories/{repo_id}/analyze", headers=headers)
     second = client.post(f"/api/repositories/{repo_id}/analyze", headers=headers)
 
-    assert first.status_code == 200
-    assert second.status_code == 200
-    assert second.json()["repository"]["commit_sha"] == "2" * 40
+    assert first.status_code == 202
+    assert second.status_code == 202
+    repo_state = client.get(f"/api/repositories/{repo_id}", headers=headers).json()
+    assert repo_state["commit_sha"] == "2" * 40
 
     files = client.get(f"/api/repositories/{repo_id}/files", headers=headers).json()
     assert len(files) == 1
@@ -164,7 +173,10 @@ def test_analyze_clone_failure_marks_failed_and_returns_502(
     ).json()["id"]
 
     res = client.post(f"/api/repositories/{repo_id}/analyze", headers=headers)
-    assert res.status_code == 502
+    assert res.status_code == 202
+    job = client.get(f"/api/jobs/{res.json()['id']}", headers=headers).json()
+    assert job["status"] == "failed"
+    assert "repository not found" in job["error_message"]
 
     repo_state = client.get(f"/api/repositories/{repo_id}", headers=headers).json()
     assert repo_state["status"] == "failed"
@@ -216,7 +228,7 @@ def test_embedding_failure_marks_failed_and_preserves_prior_files(
     ).json()["id"]
 
     # First run succeeds
-    assert client.post(f"/api/repositories/{repo_id}/analyze", headers=headers).status_code == 200
+    assert client.post(f"/api/repositories/{repo_id}/analyze", headers=headers).status_code == 202
 
     # Second run fails at embedding stage
     def fail_embed(_texts, **_kwargs):
@@ -224,7 +236,10 @@ def test_embedding_failure_marks_failed_and_preserves_prior_files(
 
     monkeypatch.setattr("app.services.ingestion_service.embed_texts", fail_embed)
     fail_res = client.post(f"/api/repositories/{repo_id}/analyze", headers=headers)
-    assert fail_res.status_code == 502
+    assert fail_res.status_code == 202
+    job = client.get(f"/api/jobs/{fail_res.json()['id']}", headers=headers).json()
+    assert job["status"] == "failed"
+    assert "Quota exceeded" in job["error_message"]
 
     repo_state = client.get(f"/api/repositories/{repo_id}", headers=headers).json()
     assert repo_state["status"] == "failed"
@@ -234,3 +249,41 @@ def test_embedding_failure_marks_failed_and_preserves_prior_files(
     files = client.get(f"/api/repositories/{repo_id}/files", headers=headers).json()
     assert len(files) == 1
     assert files[0]["path"] == "ok.py"
+
+
+def test_async_job_queuing_idempotency_and_job_isolation(
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Enqueuing returns 202 queued immediately, deduplicates active jobs, and isolates users."""
+    enqueued_jobs: list[str] = []
+    monkeypatch.setattr(
+        "app.api.files.analyze_repository_task.delay",
+        lambda job_id: enqueued_jobs.append(job_id),
+    )
+
+    alice = _register_and_login(client, "alice_job@example.com")
+    bob = _register_and_login(client, "bob_job@example.com")
+
+    repo_id = client.post(
+        "/api/repositories",
+        json={"github_url": "https://github.com/example/async_queue"},
+        headers=alice,
+    ).json()["id"]
+
+    first = client.post(f"/api/repositories/{repo_id}/analyze", headers=alice)
+    assert first.status_code == 202
+    job_id = first.json()["id"]
+    assert first.json()["status"] == "queued"
+    assert first.json()["progress_pct"] == 0
+    assert enqueued_jobs == [job_id]
+
+    # Duplicate analyze click while queued returns the same active job
+    second = client.post(f"/api/repositories/{repo_id}/analyze", headers=alice)
+    assert second.status_code == 202
+    assert second.json()["id"] == job_id
+    assert len(enqueued_jobs) == 1
+
+    # Bob cannot inspect Alice's job or repo jobs
+    assert client.get(f"/api/jobs/{job_id}", headers=bob).status_code == 404
+    assert client.get(f"/api/repositories/{repo_id}/jobs", headers=bob).status_code == 404

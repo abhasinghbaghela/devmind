@@ -53,3 +53,8 @@ def get_gemini_api_key() -> str:
 def get_gemini_chat_model() -> str:
     """Return the Gemini model name used for RAG answers."""
     return os.getenv("GEMINI_CHAT_MODEL", "gemini-3.5-flash-lite")
+
+
+def get_redis_url() -> str:
+    """Return the Redis URL used as Celery broker and result backend."""
+    return os.getenv("REDIS_URL", "redis://localhost:6379/0")

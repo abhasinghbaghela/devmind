@@ -8,48 +8,71 @@ from app.api.deps import get_current_user, get_db
 from app.api.repositories import get_owned_repository
 from app.models.code_file import CodeFile
 from app.models.code_symbol import CodeSymbol
+from app.models.ingestion_job import IngestionJob
 from app.models.user import User
 from app.schemas.code_explorer import (
-    AnalyzeResponse,
     CodeFileDetail,
     CodeFileSummary,
     CodeSymbolResponse,
+    IngestionJobResponse,
 )
-from app.services.embedding_service import EmbeddingError
-from app.services.git_service import GitCloneError
-from app.services.ingestion_service import analyze_repository
+from app.worker.tasks import analyze_repository_task
 
 router = APIRouter(prefix="/api/repositories/{repo_id}", tags=["code-explorer"])
 
 
-@router.post("/analyze", response_model=AnalyzeResponse)
+@router.post(
+    "/analyze",
+    response_model=IngestionJobResponse,
+    status_code=status.HTTP_202_ACCEPTED,
+)
 def analyze_repo_endpoint(
     repo_id: uuid.UUID,
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
-) -> AnalyzeResponse:
-    """Clone, AST-parse, and vector-index a repository owned by the current user."""
+) -> IngestionJob:
+    """Queue an asynchronous Celery job to clone, parse, and index a repository."""
     repo = get_owned_repository(repo_id, current_user, db)
 
+    active_job = db.scalar(
+        select(IngestionJob)
+        .where(
+            IngestionJob.repo_id == repo.id,
+            IngestionJob.status.in_(["queued", "running"]),
+        )
+        .order_by(IngestionJob.created_at.desc())
+    )
+    if active_job is not None:
+        return active_job
+
+    job = IngestionJob(
+        repo_id=repo.id,
+        user_id=current_user.id,
+        status="queued",
+        current_step="queued",
+        progress_pct=0,
+    )
+    repo.status = "queued"
+    repo.error_message = None
+    db.add(job)
+    db.commit()
+    db.refresh(job)
+
     try:
-        summary = analyze_repository(repo, db)
-    except GitCloneError as exc:
+        analyze_repository_task.delay(str(job.id))
+    except Exception as exc:
+        job.status = "failed"
+        job.current_step = "failed"
+        job.error_message = "Background queue (Redis) is unavailable"
+        repo.status = "failed"
+        repo.error_message = job.error_message
+        db.commit()
         raise HTTPException(
-            status_code=status.HTTP_502_BAD_GATEWAY,
-            detail="Could not clone repository. Ensure it exists and is public.",
-        ) from exc
-    except EmbeddingError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_502_BAD_GATEWAY,
-            detail="Could not generate code embeddings. Check your Gemini API key or quota.",
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Background queue is unavailable. Ensure Redis is running.",
         ) from exc
 
-    return AnalyzeResponse(
-        repository=summary.repository,
-        files_indexed=summary.files_indexed,
-        symbols_indexed=summary.symbols_indexed,
-        chunks_indexed=summary.chunks_indexed,
-    )
+    return job
 
 
 @router.get("/files", response_model=list[CodeFileSummary])

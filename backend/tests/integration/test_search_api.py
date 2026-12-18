@@ -77,7 +77,7 @@ def test_hybrid_search_ranks_pgvector_and_symbol_matches(
     )
     assert pre_search.status_code == 400
 
-    assert client.post(f"/api/repositories/{repo_id}/analyze", headers=headers).status_code == 200
+    assert client.post(f"/api/repositories/{repo_id}/analyze", headers=headers).status_code == 202
 
     search_res = client.post(
         f"/api/repositories/{repo_id}/search",

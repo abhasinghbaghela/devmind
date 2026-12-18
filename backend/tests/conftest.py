@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 from app.api.deps import get_db
 from app.core.database import engine
 from app.main import app
+from app.worker.tasks import run_ingestion_job
 
 
 @pytest.fixture()
@@ -30,6 +31,10 @@ def client(
 ) -> Generator[TestClient, None, None]:
     """Provide a FastAPI TestClient wired to the isolated test db_session."""
     monkeypatch.setenv("JWT_SECRET_KEY", "integration-test-secret-key-at-least-32-bytes")
+    monkeypatch.setattr(
+        "app.api.files.analyze_repository_task.delay",
+        lambda job_id: run_ingestion_job(job_id, db_session),
+    )
 
     def override_get_db() -> Generator[Session, None, None]:
         yield db_session

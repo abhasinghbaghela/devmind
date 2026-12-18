@@ -122,6 +122,7 @@ describe('DevMind App', () => {
 
   it('analyzes a repository and opens the AST code explorer', async () => {
     localStorage.setItem('devmind_token', 'fake-jwt-token')
+    let analyzed = false
 
     const fetchMock = vi.fn(
       async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -144,31 +145,47 @@ describe('DevMind App', () => {
             user_id: 'user-1',
             name: 'karpathy/micrograd',
             github_url: 'https://github.com/karpathy/micrograd',
-            status: 'pending',
-            default_branch: null,
-            commit_sha: null,
-            last_indexed_at: null,
+            status: analyzed ? 'ready' : 'pending',
+            default_branch: analyzed ? 'master' : null,
+            commit_sha: analyzed ? 'abcdef1234567890abcdef1234567890abcdef12' : null,
+            last_indexed_at: analyzed ? '2026-12-14T00:00:00Z' : null,
             error_message: null,
             created_at: '2026-12-13T00:00:00Z',
           },
         ])
       }
       if (url.endsWith('/api/repositories/repo-1/analyze')) {
-        return jsonResponse({
-          repository: {
-            id: 'repo-1',
-            user_id: 'user-1',
-            name: 'karpathy/micrograd',
-            github_url: 'https://github.com/karpathy/micrograd',
-            status: 'ready',
-            default_branch: 'master',
-            commit_sha: 'abcdef1234567890abcdef1234567890abcdef12',
-            last_indexed_at: '2026-12-14T00:00:00Z',
+        return jsonResponse(
+          {
+            id: 'job-1',
+            repo_id: 'repo-1',
+            status: 'queued',
+            current_step: 'queued',
+            progress_pct: 0,
+            files_indexed: 0,
+            symbols_indexed: 0,
+            chunks_indexed: 0,
             error_message: null,
-            created_at: '2026-12-13T00:00:00Z',
+            created_at: '2026-12-18T00:00:00Z',
+            finished_at: null,
           },
+          202,
+        )
+      }
+      if (url.endsWith('/api/jobs/job-1')) {
+        analyzed = true
+        return jsonResponse({
+          id: 'job-1',
+          repo_id: 'repo-1',
+          status: 'completed',
+          current_step: 'completed',
+          progress_pct: 100,
           files_indexed: 1,
           symbols_indexed: 1,
+          chunks_indexed: 1,
+          error_message: null,
+          created_at: '2026-12-18T00:00:00Z',
+          finished_at: '2026-12-18T00:00:05Z',
         })
       }
       if (url.endsWith('/api/repositories/repo-1/files')) {
@@ -281,9 +298,12 @@ describe('DevMind App', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Analyze' }))
 
-    await waitFor(() => {
-      expect(screen.getByRole('button', { name: 'Explore Code' })).toBeInTheDocument()
-    })
+    await waitFor(
+      () => {
+        expect(screen.getByRole('button', { name: 'Explore Code' })).toBeInTheDocument()
+      },
+      { timeout: 3000 },
+    )
 
     fireEvent.click(screen.getByRole('button', { name: 'Explore Code' }))
 

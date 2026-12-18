@@ -4,9 +4,11 @@ import {
   analyzeRepository,
   createRepository,
   deleteRepository,
+  getJobStatus,
   listRepositories,
+  listRepositoryJobs,
 } from '../api/devmind'
-import type { Repository, User } from '../api/devmind'
+import type { IngestionJob, Repository, User } from '../api/devmind'
 import { CodeExplorer } from './CodeExplorer'
 
 interface RepoDashboardProps {
@@ -15,8 +17,11 @@ interface RepoDashboardProps {
   onLogout: () => void
 }
 
+const POLL_INTERVAL_MS = 800
+
 const STATUS_BADGE_STYLES: Record<string, string> = {
   ready: 'bg-emerald-500/15 text-emerald-300',
+  queued: 'bg-indigo-500/15 text-indigo-300',
   analyzing: 'bg-indigo-500/15 text-indigo-300',
   failed: 'bg-rose-500/15 text-rose-300',
   pending: 'bg-amber-500/15 text-amber-300',
@@ -27,7 +32,7 @@ export function RepoDashboard({ token, user, onLogout }: RepoDashboardProps) {
   const [loading, setLoading] = useState(true)
   const [githubUrl, setGithubUrl] = useState('')
   const [submitting, setSubmitting] = useState(false)
-  const [analyzingId, setAnalyzingId] = useState<string | null>(null)
+  const [activeJobs, setActiveJobs] = useState<Record<string, IngestionJob>>({})
   const [deletingId, setDeletingId] = useState<string | null>(null)
   const [exploringRepo, setExploringRepo] = useState<Repository | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
@@ -37,12 +42,23 @@ export function RepoDashboard({ token, user, onLogout }: RepoDashboardProps) {
     let cancelled = false
 
     async function loadRepos() {
-      setLoading(true)
-      setError(null)
       try {
         const items = await listRepositories(token)
-        if (!cancelled) {
-          setRepos(items)
+        if (cancelled) return
+        setRepos(items)
+
+        const inFlight = items.filter(
+          (item) => item.status === 'queued' || item.status === 'analyzing',
+        )
+        for (const repo of inFlight) {
+          const jobs = await listRepositoryJobs(token, repo.id)
+          if (cancelled) return
+          const active = jobs.find(
+            (j) => j.status === 'queued' || j.status === 'running',
+          )
+          if (active) {
+            setActiveJobs((prev) => ({ ...prev, [repo.id]: active }))
+          }
         }
       } catch (err) {
         if (!cancelled) {
@@ -61,6 +77,59 @@ export function RepoDashboard({ token, user, onLogout }: RepoDashboardProps) {
     }
   }, [token])
 
+  const pollingTargets = Object.values(activeJobs).filter(
+    (job) => job.status === 'queued' || job.status === 'running',
+  )
+  const pollingKey = pollingTargets.map((j) => j.id).join(',')
+
+  useEffect(() => {
+    if (!pollingKey) return
+    let cancelled = false
+
+    const intervalId = setInterval(() => {
+      void (async () => {
+        for (const target of pollingTargets) {
+          try {
+            const updated = await getJobStatus(token, target.id)
+            if (cancelled) return
+
+            if (updated.status === 'completed' || updated.status === 'failed') {
+              setActiveJobs((prev) => {
+                const next = { ...prev }
+                delete next[updated.repo_id]
+                return next
+              })
+              const refreshed = await listRepositories(token)
+              if (cancelled) return
+              setRepos(refreshed)
+
+              if (updated.status === 'completed') {
+                setNotice(
+                  `Indexed ${updated.files_indexed} files, ${updated.symbols_indexed} symbols, and ${updated.chunks_indexed} vector chunks.`,
+                )
+              } else {
+                setError(updated.error_message ?? 'Repository analysis failed')
+              }
+            } else {
+              setActiveJobs((prev) => ({
+                ...prev,
+                [updated.repo_id]: updated,
+              }))
+            }
+          } catch {
+            // Keep polling on transient network errors
+          }
+        }
+      })()
+    }, POLL_INTERVAL_MS)
+
+    return () => {
+      cancelled = true
+      clearInterval(intervalId)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pollingKey, token])
+
   async function handleAddRepo(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     setSubmitting(true)
@@ -78,28 +147,19 @@ export function RepoDashboard({ token, user, onLogout }: RepoDashboardProps) {
   }
 
   async function handleAnalyze(repoId: string) {
-    setAnalyzingId(repoId)
     setError(null)
     setNotice(null)
 
     try {
-      const result = await analyzeRepository(token, repoId)
+      const job = await analyzeRepository(token, repoId)
       setRepos((prev) =>
-        prev.map((item) => (item.id === repoId ? result.repository : item)),
+        prev.map((item) =>
+          item.id === repoId ? { ...item, status: 'queued', error_message: null } : item,
+        ),
       )
-      setNotice(
-        `Indexed ${result.files_indexed} files, ${result.symbols_indexed} symbols, and ${result.chunks_indexed ?? 0} vector chunks for ${result.repository.name}.`,
-      )
+      setActiveJobs((prev) => ({ ...prev, [repoId]: job }))
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Repository analysis failed')
-      try {
-        const refreshed = await listRepositories(token)
-        setRepos(refreshed)
-      } catch {
-        // Keep existing state if background refresh fails
-      }
-    } finally {
-      setAnalyzingId(null)
+      setError(err instanceof Error ? err.message : 'Failed to start analysis')
     }
   }
 
@@ -217,22 +277,27 @@ export function RepoDashboard({ token, user, onLogout }: RepoDashboardProps) {
         {!loading && repos.length > 0 && (
           <ul className="mt-4 divide-y divide-slate-800">
             {repos.map((repo) => {
+              const activeJob = activeJobs[repo.id]
+              const isAnalyzing = Boolean(
+                activeJob && (activeJob.status === 'queued' || activeJob.status === 'running'),
+              )
+              const displayStatus = isAnalyzing ? activeJob.current_step : repo.status
               const badgeStyle =
-                STATUS_BADGE_STYLES[repo.status] ?? STATUS_BADGE_STYLES.pending
-              const isAnalyzing = analyzingId === repo.id
+                STATUS_BADGE_STYLES[isAnalyzing ? 'analyzing' : repo.status] ??
+                STATUS_BADGE_STYLES.pending
 
               return (
                 <li
                   key={repo.id}
                   className="flex flex-wrap items-center justify-between gap-3 py-3"
                 >
-                  <div className="min-w-0">
+                  <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-2">
                       <span className="font-medium text-white">{repo.name}</span>
                       <span
                         className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${badgeStyle}`}
                       >
-                        {isAnalyzing ? 'analyzing...' : repo.status}
+                        {displayStatus}
                       </span>
                     </div>
                     <a
@@ -243,6 +308,20 @@ export function RepoDashboard({ token, user, onLogout }: RepoDashboardProps) {
                     >
                       {repo.github_url}
                     </a>
+                    {isAnalyzing && activeJob && (
+                      <div className="mt-2 max-w-xs space-y-1">
+                        <div className="flex justify-between text-[11px] text-indigo-300">
+                          <span>Step: {activeJob.current_step}</span>
+                          <span>{activeJob.progress_pct}%</span>
+                        </div>
+                        <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-800">
+                          <div
+                            className="h-full rounded-full bg-indigo-500 transition-all duration-300"
+                            style={{ width: `${activeJob.progress_pct}%` }}
+                          />
+                        </div>
+                      </div>
+                    )}
                     {repo.commit_sha && (
                       <p className="mt-0.5 text-[11px] text-slate-500">
                         Snapshot: {repo.default_branch ?? 'default'} @{' '}
@@ -260,7 +339,7 @@ export function RepoDashboard({ token, user, onLogout }: RepoDashboardProps) {
                     <button
                       type="button"
                       onClick={() => void handleAnalyze(repo.id)}
-                      disabled={isAnalyzing || analyzingId !== null}
+                      disabled={isAnalyzing}
                       className="rounded-lg border border-indigo-500/40 bg-indigo-500/10 px-3 py-1.5 text-xs font-medium text-indigo-300 transition hover:bg-indigo-500/20 disabled:opacity-50 cursor-pointer"
                     >
                       {isAnalyzing

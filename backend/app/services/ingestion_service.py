@@ -1,4 +1,5 @@
 import uuid
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime, timezone
 
@@ -27,11 +28,18 @@ class IngestionSummary:
     chunks_indexed: int
 
 
-def analyze_repository(repo: Repository, db: Session) -> IngestionSummary:
+def analyze_repository(
+    repo: Repository,
+    db: Session,
+    on_progress: Callable[[str, int], None] | None = None,
+) -> IngestionSummary:
     """Clone a repo, parse AST symbols, embed code chunks, and save to PostgreSQL."""
     repo.status = "analyzing"
     repo.error_message = None
     db.commit()
+
+    if on_progress:
+        on_progress("cloning", 15)
 
     try:
         snapshot = clone_and_scan_repository(repo.github_url)
@@ -41,6 +49,9 @@ def analyze_repository(repo: Repository, db: Session) -> IngestionSummary:
         db.commit()
         db.refresh(repo)
         raise
+
+    if on_progress:
+        on_progress("parsing", 45)
 
     file_rows: list[CodeFile] = []
     file_id_by_path: dict[str, uuid.UUID] = {}
@@ -92,6 +103,9 @@ def analyze_repository(repo: Repository, db: Session) -> IngestionSummary:
             pending_chunks.append((file_id, chunk))
 
     # Generate embeddings BEFORE deleting the old snapshot so failures preserve prior data
+    if on_progress:
+        on_progress("embedding", 70)
+
     try:
         vectors = embed_texts(
             [chunk.content for _, chunk in pending_chunks],
@@ -103,6 +117,9 @@ def analyze_repository(repo: Repository, db: Session) -> IngestionSummary:
         db.commit()
         db.refresh(repo)
         raise
+
+    if on_progress:
+        on_progress("saving", 90)
 
     chunk_rows = [
         CodeChunk(

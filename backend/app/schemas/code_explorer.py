@@ -1,4 +1,5 @@
 import uuid
+from datetime import datetime
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
@@ -43,6 +44,24 @@ class AnalyzeResponse(BaseModel):
     files_indexed: int
     symbols_indexed: int
     chunks_indexed: int = 0
+
+
+class IngestionJobResponse(BaseModel):
+    """Status snapshot for an asynchronous repository analysis job."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    repo_id: uuid.UUID
+    status: str
+    current_step: str
+    progress_pct: int
+    files_indexed: int
+    symbols_indexed: int
+    chunks_indexed: int
+    error_message: str | None = None
+    created_at: datetime
+    finished_at: datetime | None = None
 
 
 class SearchRequest(BaseModel):

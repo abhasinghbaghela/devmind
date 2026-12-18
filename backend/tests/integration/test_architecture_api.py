@@ -76,7 +76,7 @@ def test_architecture_graph_cycles_hotspots_and_summary_cache(
     # Unanalyzed repo returns 400
     assert client.get(f"/api/repositories/{repo_id}/architecture", headers=headers).status_code == 400
 
-    assert client.post(f"/api/repositories/{repo_id}/analyze", headers=headers).status_code == 200
+    assert client.post(f"/api/repositories/{repo_id}/analyze", headers=headers).status_code == 202
 
     arch_res = client.get(f"/api/repositories/{repo_id}/architecture", headers=headers)
     assert arch_res.status_code == 200

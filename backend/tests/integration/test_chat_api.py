@@ -100,7 +100,7 @@ def test_chat_streaming_rag_saves_verified_citations(
         == 400
     )
 
-    assert client.post(f"/api/repositories/{repo_id}/analyze", headers=headers).status_code == 200
+    assert client.post(f"/api/repositories/{repo_id}/analyze", headers=headers).status_code == 202
 
     conv_res = client.post(
         f"/api/repositories/{repo_id}/conversations",

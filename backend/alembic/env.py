@@ -14,6 +14,7 @@ from app.models.code_file import CodeFile  # noqa: F401
 from app.models.code_symbol import CodeSymbol  # noqa: F401
 from app.models.conversation import Conversation  # noqa: F401
 from app.models.file_dependency import FileDependency  # noqa: F401
+from app.models.ingestion_job import IngestionJob  # noqa: F401
 from app.models.message import Message  # noqa: F401
 from app.models.repository import Repository  # noqa: F401
 from app.models.user import User  # noqa: F401

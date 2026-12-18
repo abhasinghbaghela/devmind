@@ -52,11 +52,18 @@ export interface CodeFileDetail extends CodeFileSummary {
   symbols: CodeSymbol[]
 }
 
-export interface AnalyzeResponse {
-  repository: Repository
+export interface IngestionJob {
+  id: string
+  repo_id: string
+  status: 'queued' | 'running' | 'completed' | 'failed' | string
+  current_step: string
+  progress_pct: number
   files_indexed: number
   symbols_indexed: number
-  chunks_indexed?: number
+  chunks_indexed: number
+  error_message: string | null
+  created_at: string
+  finished_at: string | null
 }
 
 export interface SearchResultItem {
@@ -253,10 +260,28 @@ export function deleteRepository(token: string, repoId: string): Promise<void> {
 export function analyzeRepository(
   token: string,
   repoId: string,
-): Promise<AnalyzeResponse> {
-  return requestJson<AnalyzeResponse>(
+): Promise<IngestionJob> {
+  return requestJson<IngestionJob>(
     `/api/repositories/${repoId}/analyze`,
     { method: 'POST' },
+    token,
+  )
+}
+
+export function getJobStatus(
+  token: string,
+  jobId: string,
+): Promise<IngestionJob> {
+  return requestJson<IngestionJob>(`/api/jobs/${jobId}`, { method: 'GET' }, token)
+}
+
+export function listRepositoryJobs(
+  token: string,
+  repoId: string,
+): Promise<IngestionJob[]> {
+  return requestJson<IngestionJob[]>(
+    `/api/repositories/${repoId}/jobs`,
+    { method: 'GET' },
     token,
   )
 }
