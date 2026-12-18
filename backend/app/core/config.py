@@ -13,6 +13,10 @@ def get_database_url() -> str | URL:
     """Build the PostgreSQL connection URL from environment variables."""
     direct_url = os.getenv("DATABASE_URL")
     if direct_url:
+        if direct_url.startswith("postgres://"):
+            return "postgresql+psycopg://" + direct_url[len("postgres://") :]
+        if direct_url.startswith("postgresql://"):
+            return "postgresql+psycopg://" + direct_url[len("postgresql://") :]
         return direct_url
 
     return URL.create(
@@ -36,8 +40,8 @@ def get_jwt_secret() -> str:
 
 
 def get_frontend_origin() -> str:
-    """Return the allowed browser origin for CORS."""
-    return os.getenv("FRONTEND_ORIGIN", "http://localhost:5173")
+    """Return the allowed browser origin for CORS without any trailing slash."""
+    return os.getenv("FRONTEND_ORIGIN", "http://localhost:5173").rstrip("/")
 
 
 def get_gemini_api_key() -> str:
