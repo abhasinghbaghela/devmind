@@ -97,3 +97,41 @@ def test_generate_structured_json_raises_on_invalid_json(
 
     with pytest.raises(LLMError, match="invalid structured JSON"):
         generate_structured_json("sys", "usr", _DummyOutput)
+
+
+def test_falls_back_to_secondary_model_on_503_unavailable(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Falls back to secondary Gemini Flash models when the primary model returns 503."""
+    monkeypatch.setenv("GEMINI_API_KEY", "test-gemini-key")
+    tried_models: list[str] = []
+
+    class FakeModels:
+        def generate_content(self, model: str, contents: str, config):
+            tried_models.append(model)
+            if model == "gemini-3.5-flash-lite":
+                raise RuntimeError("503 UNAVAILABLE: high demand")
+            return SimpleNamespace(
+                parsed=_DummyOutput(label="fallback-ok", score=9),
+                text="",
+            )
+
+        def generate_content_stream(self, model: str, contents: str, config):
+            tried_models.append(f"stream:{model}")
+            if model == "gemini-3.5-flash-lite":
+                raise RuntimeError("503 UNAVAILABLE: high demand")
+            return iter([SimpleNamespace(text="Fallback stream works")])
+
+    class FakeClient:
+        def __init__(self, api_key: str) -> None:
+            self.models = FakeModels()
+
+    monkeypatch.setattr("app.services.llm_service.genai.Client", FakeClient)
+
+    structured = generate_structured_json("sys", "usr", _DummyOutput)
+    assert structured == _DummyOutput(label="fallback-ok", score=9)
+    assert tried_models == ["gemini-3.5-flash-lite", "gemini-3.5-flash"]
+
+    tokens = list(stream_rag_answer("sys", "usr"))
+    assert tokens == ["Fallback stream works"]
+    assert tried_models[-2:] == ["stream:gemini-3.5-flash-lite", "stream:gemini-3.5-flash"]
