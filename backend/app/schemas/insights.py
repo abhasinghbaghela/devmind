@@ -150,6 +150,50 @@ class PRChangedFileItem(BaseModel):
     additions: int
     deletions: int
     patch: str | None = None
+    touched_symbols: list[str] = Field(default_factory=list)
+
+
+class PRRiskFactorItem(BaseModel):
+    """Single deterministic risk component contributing to PR change risk."""
+
+    key: str
+    label: str
+    score: float
+    max_score: float
+    summary: str
+
+
+class RiskyModificationItemSchema(BaseModel):
+    """Changed source file annotated with touched AST symbols and risk flags."""
+
+    file_path: str
+    touched_symbols: list[str]
+    additions: int
+    deletions: int
+    hotspot_score: float
+    in_degree: int
+    is_tested: bool
+    flags: list[str]
+
+
+class RecommendedTestItemSchema(BaseModel):
+    """Actionable test run or new test target suggested for a PR."""
+
+    target_path: str
+    action: Literal["re_run", "add_test"] | str
+    reason: str
+
+
+class PRRiskScorecard(BaseModel):
+    """Transparent heuristic PR risk score, factor breakdown, and test recommendations."""
+
+    risk_score: float
+    risk_level: Literal["low", "medium", "high"] | str
+    methodology_note: str
+    factors: list[PRRiskFactorItem]
+    missing_test_coverage_files: list[str]
+    risky_modifications: list[RiskyModificationItemSchema]
+    recommended_tests: list[RecommendedTestItemSchema]
 
 
 class PRReviewCommentItem(BaseModel):
@@ -184,4 +228,5 @@ class PRAnalysisResponse(BaseModel):
     head_branch: str
     changed_files: list[PRChangedFileItem]
     blast_radius: BlastRadiusResponse
+    risk_intelligence: PRRiskScorecard
     ai_review: PRReviewSummaryItem

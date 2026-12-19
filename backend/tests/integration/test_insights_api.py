@@ -554,6 +554,18 @@ def test_blast_radius_and_analyze_pr_endpoints(
     assert pr_body["pr_number"] == 7
     assert pr_body["title"] == "Update connection pool helper"
     assert pr_body["blast_radius"]["total_impacted_files"] == 3
+    assert pr_body["changed_files"][0]["touched_symbols"] == ["get_conn"]
+    assert pr_body["risk_intelligence"]["risk_score"] > 0
+    assert len(pr_body["risk_intelligence"]["factors"]) == 4
+    assert pr_body["risk_intelligence"]["missing_test_coverage_files"] == ["app/db.py"]
+    assert any(
+        rec["action"] == "re_run" and rec["target_path"] == "tests/test_service.py"
+        for rec in pr_body["risk_intelligence"]["recommended_tests"]
+    )
+    assert any(
+        rec["action"] == "add_test" and rec["target_path"] == "tests/unit/test_db.py"
+        for rec in pr_body["risk_intelligence"]["recommended_tests"]
+    )
     assert len(pr_body["ai_review"]["review_comments"]) == 1
     assert pr_body["ai_review"]["review_comments"][0]["file_path"] == "app/db.py"
 

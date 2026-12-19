@@ -436,6 +436,7 @@ describe('DevMind App', () => {
               additions: 2,
               deletions: 1,
               patch: '@@ -1 +1 @@',
+              touched_symbols: ['greet'],
             },
           ],
           blast_radius: {
@@ -448,6 +449,61 @@ describe('DevMind App', () => {
             total_impacted_files: 0,
             risk_level: 'medium',
             risk_reasons: ['No matching test files detected for changed/impacted modules'],
+          },
+          risk_intelligence: {
+            risk_score: 27.5,
+            risk_level: 'low',
+            methodology_note: 'Transparent deterministic heuristic for triage prioritization.',
+            factors: [
+              {
+                key: 'complexity',
+                label: 'Complexity & Hotspot Exposure',
+                score: 1.0,
+                max_score: 25,
+                summary: 'Peak changed hotspot score 0.2/100',
+              },
+              {
+                key: 'centrality',
+                label: 'Dependency Centrality & Blast Radius',
+                score: 0.0,
+                max_score: 30,
+                summary: 'Max fan-in 0 importer(s)',
+              },
+              {
+                key: 'coverage_gap',
+                label: 'Missing Test Coverage',
+                score: 25.0,
+                max_score: 25,
+                summary: '1/1 changed source file(s) lack detected tests',
+              },
+              {
+                key: 'change_size',
+                label: 'Diff Churn & File Dispersion',
+                score: 1.5,
+                max_score: 20,
+                summary: '3 added/deleted line(s) across 1 file(s)',
+              },
+            ],
+            missing_test_coverage_files: ['micrograd/engine.py'],
+            risky_modifications: [
+              {
+                file_path: 'micrograd/engine.py',
+                touched_symbols: ['greet'],
+                additions: 2,
+                deletions: 1,
+                hotspot_score: 0.2,
+                in_degree: 0,
+                is_tested: false,
+                flags: ['No matching automated tests detected'],
+              },
+            ],
+            recommended_tests: [
+              {
+                target_path: 'tests/unit/test_engine.py',
+                action: 'add_test',
+                reason: 'No automated tests detected for micrograd/engine.py',
+              },
+            ],
           },
           ai_review: {
             summary: 'Small refactor to greet() looks safe.',
@@ -567,6 +623,8 @@ describe('DevMind App', () => {
     await waitFor(() => {
       expect(screen.getByText('PR #12: Refactor greet helper')).toBeInTheDocument()
     })
+    expect(screen.getByText('27.5 / 100')).toBeInTheDocument()
+    expect(screen.getByText('tests/unit/test_engine.py')).toBeInTheDocument()
     expect(screen.getByText('Add unit test for greet')).toBeInTheDocument()
   })
 })

@@ -25,8 +25,12 @@ from app.schemas.insights import (
     PRChangedFileItem,
     PRReviewCommentItem,
     PRReviewSummaryItem,
+    PRRiskFactorItem,
+    PRRiskScorecard,
+    RecommendedTestItemSchema,
     ReviewFileRequest,
     ReviewFindingItem,
+    RiskyModificationItemSchema,
     SuspectLocationItem,
     UntestedHotspotItem,
 )
@@ -46,6 +50,12 @@ from app.services.github_pr_service import (
     review_pull_request,
 )
 from app.services.llm_service import LLMError
+from app.services.pr_risk_service import (
+    IndexedSymbolRef,
+    PRChangedFileMetricInput,
+    PRRiskFileInput,
+    compute_pr_risk_report,
+)
 from app.services.review_service import review_code_file
 
 router = APIRouter(prefix="/api/repositories/{repo_id}", tags=["insights"])
@@ -441,11 +451,59 @@ def analyze_pull_request_endpoint(
     changed_paths = [f.filename for f in pr_snapshot.changed_files]
     blast_report = compute_blast_radius(changed_paths, inputs, edges)
 
+    symbol_rows = list(
+        db.scalars(
+            select(CodeSymbol)
+            .where(CodeSymbol.repo_id == repo.id)
+            .order_by(CodeSymbol.start_line.asc())
+        ).all()
+    )
+    symbols_by_file_id: dict[uuid.UUID, list[IndexedSymbolRef]] = {}
+    for sym in symbol_rows:
+        symbols_by_file_id.setdefault(sym.file_id, []).append(
+            IndexedSymbolRef(
+                name=sym.name,
+                symbol_type=sym.symbol_type,
+                start_line=sym.start_line,
+                end_line=sym.end_line,
+            )
+        )
+
+    risk_report = compute_pr_risk_report(
+        changed_files=[
+            PRChangedFileMetricInput(
+                filename=f.filename,
+                status=f.status,
+                additions=f.additions,
+                deletions=f.deletions,
+                patch=f.patch,
+            )
+            for f in pr_snapshot.changed_files
+        ],
+        repo_files=[
+            PRRiskFileInput(
+                file_id=str(f.id),
+                path=f.path,
+                language=f.language,
+                loc=f.loc,
+                branch_count=f.branch_count,
+                in_degree=f.in_degree,
+                out_degree=f.out_degree,
+                hotspot_score=f.hotspot_score,
+                symbols=symbols_by_file_id.get(f.id, ()),
+            )
+            for f in files
+        ],
+        dependency_edges=edges,
+        blast_radius=blast_report,
+    )
+
     try:
         ai_review = review_pull_request(
             pr_snapshot=pr_snapshot,
             blast_radius=blast_report,
             indexed_paths=[f.path for f in files],
+            risk_report=risk_report,
         )
     except LLMError as exc:
         raise HTTPException(
@@ -469,10 +527,48 @@ def analyze_pull_request_endpoint(
                 additions=f.additions,
                 deletions=f.deletions,
                 patch=f.patch,
+                touched_symbols=risk_report.touched_symbols_by_file.get(f.filename, []),
             )
             for f in pr_snapshot.changed_files
         ],
         blast_radius=_to_blast_radius_response(blast_report),
+        risk_intelligence=PRRiskScorecard(
+            risk_score=risk_report.risk_score,
+            risk_level=risk_report.risk_level,
+            methodology_note=risk_report.methodology_note,
+            factors=[
+                PRRiskFactorItem(
+                    key=factor.key,
+                    label=factor.label,
+                    score=factor.score,
+                    max_score=factor.max_score,
+                    summary=factor.summary,
+                )
+                for factor in risk_report.factors
+            ],
+            missing_test_coverage_files=risk_report.missing_test_coverage_files,
+            risky_modifications=[
+                RiskyModificationItemSchema(
+                    file_path=item.file_path,
+                    touched_symbols=item.touched_symbols,
+                    additions=item.additions,
+                    deletions=item.deletions,
+                    hotspot_score=item.hotspot_score,
+                    in_degree=item.in_degree,
+                    is_tested=item.is_tested,
+                    flags=item.flags,
+                )
+                for item in risk_report.risky_modifications
+            ],
+            recommended_tests=[
+                RecommendedTestItemSchema(
+                    target_path=item.target_path,
+                    action=item.action,
+                    reason=item.reason,
+                )
+                for item in risk_report.recommended_tests
+            ],
+        ),
         ai_review=PRReviewSummaryItem(
             summary=ai_review.summary,
             overall_risk=ai_review.overall_risk,

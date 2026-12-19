@@ -302,6 +302,42 @@ export interface PRChangedFileItem {
   additions: number
   deletions: number
   patch: string | null
+  touched_symbols?: string[]
+}
+
+export interface PRRiskFactorItem {
+  key: string
+  label: string
+  score: number
+  max_score: number
+  summary: string
+}
+
+export interface RiskyModificationItem {
+  file_path: string
+  touched_symbols: string[]
+  additions: number
+  deletions: number
+  hotspot_score: number
+  in_degree: number
+  is_tested: boolean
+  flags: string[]
+}
+
+export interface RecommendedTestItem {
+  target_path: string
+  action: 're_run' | 'add_test' | string
+  reason: string
+}
+
+export interface PRRiskScorecard {
+  risk_score: number
+  risk_level: 'low' | 'medium' | 'high' | string
+  methodology_note: string
+  factors: PRRiskFactorItem[]
+  missing_test_coverage_files: string[]
+  risky_modifications: RiskyModificationItem[]
+  recommended_tests: RecommendedTestItem[]
 }
 
 export interface PRReviewCommentItem {
@@ -330,6 +366,7 @@ export interface PRAnalysisResponse {
   head_branch: string
   changed_files: PRChangedFileItem[]
   blast_radius: BlastRadiusResponse
+  risk_intelligence?: PRRiskScorecard
   ai_review: PRReviewSummaryItem
 }
 

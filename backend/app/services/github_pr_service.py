@@ -11,6 +11,7 @@ from app.core.config import get_github_token
 from app.core.path_utils import normalize_repo_path
 from app.services.blast_radius_service import BlastRadiusReport
 from app.services.llm_service import generate_structured_json
+from app.services.pr_risk_service import PRRiskReport
 
 MAX_DIFF_CHARS = 18_000
 _PR_NUMBER_PATTERN = re.compile(r"^#?(\d+)$")
@@ -266,6 +267,7 @@ def review_pull_request(
     pr_snapshot: GitHubPRSnapshot,
     blast_radius: BlastRadiusReport,
     indexed_paths: Sequence[str],
+    risk_report: PRRiskReport | None = None,
 ) -> VerifiedPRReview:
     """Build a bounded PR diff + blast radius prompt and run structured Gemini PR review."""
     diff_blocks: list[str] = []
@@ -295,11 +297,33 @@ def review_pull_request(
         for item in blast_radius.transitive_impacted[:15]
     ]
     test_lines = [f"- {path}" for path in blast_radius.impacted_tests[:15]]
+    risk_section_lines: list[str] = []
+    if risk_report is not None:
+        factor_lines = [
+            f"- {f.label}: {f.score}/{f.max_score} ({f.summary})"
+            for f in risk_report.factors
+        ]
+        touched_lines = [
+            f"- {path}: {', '.join(syms)}"
+            for path, syms in sorted(risk_report.touched_symbols_by_file.items())
+        ]
+        risk_section_lines = [
+            f"Transparent Change Risk Score: {risk_report.risk_score}/100 ({risk_report.risk_level})",
+            "Risk Factor Breakdown:\n" + "\n".join(factor_lines),
+            "Touched AST Symbols:\n" + ("\n".join(touched_lines) if touched_lines else "None matched."),
+            "Changed Files Lacking Tests:\n"
+            + (
+                "\n".join(f"- {p}" for p in risk_report.missing_test_coverage_files)
+                if risk_report.missing_test_coverage_files
+                else "None."
+            ),
+        ]
 
     user_prompt = "\n\n".join([
         f"Pull Request #{pr_snapshot.pr_number}: {pr_snapshot.title}",
         f"Branches: {pr_snapshot.head_branch} -> {pr_snapshot.base_branch} (state: {pr_snapshot.state})",
         f"Static Blast Radius Risk: {blast_radius.risk_level} ({'; '.join(blast_radius.risk_reasons)})",
+        *risk_section_lines,
         "Direct downstream callers:\n" + ("\n".join(direct_lines) if direct_lines else "None."),
         "Transitive callers:\n" + ("\n".join(transitive_lines) if transitive_lines else "None."),
         "Relevant test files:\n" + ("\n".join(test_lines) if test_lines else "None detected."),
