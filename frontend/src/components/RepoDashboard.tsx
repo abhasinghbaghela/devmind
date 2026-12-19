@@ -104,9 +104,16 @@ export function RepoDashboard({ token, user, onLogout }: RepoDashboardProps) {
               setRepos(refreshed)
 
               if (updated.status === 'completed') {
-                setNotice(
-                  `Indexed ${updated.files_indexed} files, ${updated.symbols_indexed} symbols, and ${updated.chunks_indexed} vector chunks.`,
-                )
+                const finishedRepo = refreshed.find((item) => item.id === updated.repo_id)
+                if (finishedRepo?.error_message) {
+                  setNotice(
+                    `Indexed ${updated.files_indexed} files and ${updated.symbols_indexed} symbols (AST/Graph/Keyword ready; ${finishedRepo.error_message})`,
+                  )
+                } else {
+                  setNotice(
+                    `Indexed ${updated.files_indexed} files, ${updated.symbols_indexed} symbols, and ${updated.chunks_indexed} vector chunks.`,
+                  )
+                }
               } else {
                 setError(updated.error_message ?? 'Repository analysis failed')
               }
@@ -335,6 +342,11 @@ export function RepoDashboard({ token, user, onLogout }: RepoDashboardProps) {
                     )}
                     {repo.status === 'failed' && repo.error_message && (
                       <p className="mt-0.5 text-[11px] text-rose-400">
+                        {repo.error_message}
+                      </p>
+                    )}
+                    {repo.status === 'ready' && repo.error_message && (
+                      <p className="mt-0.5 text-[11px] text-amber-300">
                         {repo.error_message}
                       </p>
                     )}

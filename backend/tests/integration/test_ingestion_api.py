@@ -210,11 +210,11 @@ def test_code_explorer_enforces_ownership(
     assert client.get(f"/api/repositories/{repo_id}/files/{file_id}", headers=bob).status_code == 404
 
 
-def test_embedding_failure_marks_failed_and_preserves_prior_files(
+def test_embedding_failure_indexes_ast_gracefully_without_vectors(
     client: TestClient,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """If Gemini embedding fails during re-analyze, prior indexed files stay intact."""
+    """When Gemini embeddings hit quota, AST/graph/keyword indexing still succeeds."""
     monkeypatch.setattr(
         "app.services.ingestion_service.clone_and_scan_repository",
         lambda _url: ClonedRepoSnapshot("main", "d" * 40, [RepoFileData("ok.py", "python", 1, "def ok(): pass")]),
@@ -227,28 +227,38 @@ def test_embedding_failure_marks_failed_and_preserves_prior_files(
         headers=headers,
     ).json()["id"]
 
-    # First run succeeds
+    # First run succeeds with vectors
     assert client.post(f"/api/repositories/{repo_id}/analyze", headers=headers).status_code == 202
 
-    # Second run fails at embedding stage
+    # Second run hits Gemini embedding quota -> completes gracefully in AST+keyword mode
     def fail_embed(_texts, **_kwargs):
         raise EmbeddingError("Quota exceeded")
 
     monkeypatch.setattr("app.services.ingestion_service.embed_texts", fail_embed)
-    fail_res = client.post(f"/api/repositories/{repo_id}/analyze", headers=headers)
-    assert fail_res.status_code == 202
-    job = client.get(f"/api/jobs/{fail_res.json()['id']}", headers=headers).json()
-    assert job["status"] == "failed"
-    assert "Quota exceeded" in job["error_message"]
+    degraded_res = client.post(f"/api/repositories/{repo_id}/analyze", headers=headers)
+    assert degraded_res.status_code == 202
+    job = client.get(f"/api/jobs/{degraded_res.json()['id']}", headers=headers).json()
+    assert job["status"] == "completed"
+    assert job["files_indexed"] == 1
+    assert job["chunks_indexed"] == 1
 
     repo_state = client.get(f"/api/repositories/{repo_id}", headers=headers).json()
-    assert repo_state["status"] == "failed"
+    assert repo_state["status"] == "ready"
+    assert "vector embeddings skipped" in repo_state["error_message"]
     assert "Quota exceeded" in repo_state["error_message"]
 
-    # Prior indexed files were NOT wiped
+    # Files, AST, and keyword search remain fully accessible
     files = client.get(f"/api/repositories/{repo_id}/files", headers=headers).json()
     assert len(files) == 1
     assert files[0]["path"] == "ok.py"
+
+    search_res = client.post(
+        f"/api/repositories/{repo_id}/search",
+        json={"query": "ok"},
+        headers=headers,
+    )
+    assert search_res.status_code == 200
+    assert search_res.json()["results"][0]["match_type"] == "keyword"
 
 
 def test_async_job_queuing_idempotency_and_job_isolation(

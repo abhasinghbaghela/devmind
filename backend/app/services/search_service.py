@@ -6,7 +6,7 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from app.models.code_chunk import CodeChunk
-from app.services.embedding_service import embed_query
+from app.services.embedding_service import EmbeddingError, embed_query
 
 RRF_K = 60
 STOPWORDS = frozenset({
@@ -118,18 +118,26 @@ def hybrid_search_repository(
     limit: int = 8,
 ) -> list[SearchHit]:
     """Search repository code chunks using pgvector similarity + SQL symbol/text match."""
-    query_vector = embed_query(query)
     candidate_limit = max(limit * 3, 20)
+    semantic_chunks: list[CodeChunk] = []
 
-    semantic_stmt = (
-        select(CodeChunk)
-        .where(CodeChunk.repo_id == repo_id)
-        .order_by(CodeChunk.embedding.cosine_distance(query_vector).asc())
-        .limit(candidate_limit)
-    )
-    semantic_chunks = list(db.scalars(semantic_stmt).all())
+    try:
+        query_vector = embed_query(query)
+    except EmbeddingError:
+        query_vector = None
+
+    if query_vector is not None:
+        semantic_stmt = (
+            select(CodeChunk)
+            .where(CodeChunk.repo_id == repo_id, CodeChunk.embedding.is_not(None))
+            .order_by(CodeChunk.embedding.cosine_distance(query_vector).asc())
+            .limit(candidate_limit)
+        )
+        semantic_chunks = list(db.scalars(semantic_stmt).all())
 
     terms = extract_query_terms(query)
+    if not terms and query_vector is None:
+        terms = [tok for tok in re.findall(r"[A-Za-z0-9_./-]{2,}", query)][:5]
     keyword_chunks: list[CodeChunk] = []
     if terms:
         conditions = []

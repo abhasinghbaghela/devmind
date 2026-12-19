@@ -132,3 +132,18 @@ def test_search_enforces_ownership_and_validates_query(
         ).status_code
         == 404
     )
+
+    # Keyword search still succeeds even if query embedding hits Gemini quota
+    def fail_query(_q: str):
+        from app.services.embedding_service import EmbeddingError
+
+        raise EmbeddingError("429 quota exceeded")
+
+    monkeypatch.setattr("app.services.search_service.embed_query", fail_query)
+    kw_res = client.post(
+        f"/api/repositories/{repo_id}/search",
+        json={"query": "pass"},
+        headers=alice,
+    )
+    assert kw_res.status_code == 200
+    assert kw_res.json()["results"][0]["match_type"] == "keyword"

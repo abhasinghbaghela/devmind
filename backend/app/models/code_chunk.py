@@ -70,9 +70,9 @@ class CodeChunk(Base):
         Text,
         nullable=False,
     )
-    embedding: Mapped[list[float]] = mapped_column(
+    embedding: Mapped[list[float] | None] = mapped_column(
         Vector(EMBEDDING_DIMENSIONS),
-        nullable=False,
+        nullable=True,
     )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),

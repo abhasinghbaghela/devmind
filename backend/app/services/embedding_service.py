@@ -6,10 +6,28 @@ from app.models.code_chunk import EMBEDDING_DIMENSIONS
 
 DEFAULT_EMBEDDING_MODEL = "gemini-embedding-001"
 EMBEDDING_BATCH_SIZE = 50
+EMBEDDING_HTTP_TIMEOUT_MS = 25_000
 
 
 class EmbeddingError(RuntimeError):
     """Raised when generating vector embeddings fails."""
+
+
+def _create_client(api_key: str) -> genai.Client:
+    """Create a Gemini client with fast-fail retry options (skip SDK stalls on 429)."""
+    http_options = types.HttpOptions(
+        timeout=EMBEDDING_HTTP_TIMEOUT_MS,
+        retry_options=types.HttpRetryOptions(
+            attempts=2,
+            initial_delay=0.2,
+            max_delay=0.4,
+            http_status_codes=[500, 502, 504],
+        ),
+    )
+    try:
+        return genai.Client(api_key=api_key, http_options=http_options)
+    except TypeError:
+        return genai.Client(api_key=api_key)
 
 
 def embed_texts(
@@ -21,7 +39,7 @@ def embed_texts(
         return []
 
     try:
-        client = genai.Client(api_key=get_gemini_api_key())
+        client = _create_client(get_gemini_api_key())
     except RuntimeError as exc:
         raise EmbeddingError(str(exc)) from exc
 

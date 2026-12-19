@@ -1,3 +1,4 @@
+import logging
 import uuid
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -17,6 +18,8 @@ from app.services.chunker import CodeChunkData, chunk_source_file
 from app.services.dependency_graph import build_dependency_analysis, resolve_call_edges
 from app.services.embedding_service import EmbeddingError, embed_texts
 from app.services.git_service import GitCloneError, clone_and_scan_repository
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -113,21 +116,25 @@ def analyze_repository(
         ):
             pending_chunks.append((file_id, chunk))
 
-    # Generate embeddings BEFORE deleting the old snapshot so failures preserve prior data
+    # Generate embeddings BEFORE replacing the old snapshot; degrade gracefully on quota errors
     if on_progress:
         on_progress("embedding", 70)
 
+    embedding_notice: str | None = None
     try:
-        vectors = embed_texts(
-            [chunk.content for _, chunk in pending_chunks],
-            task_type="RETRIEVAL_DOCUMENT",
+        vectors: list[list[float] | None] = list(
+            embed_texts(
+                [chunk.content for _, chunk in pending_chunks],
+                task_type="RETRIEVAL_DOCUMENT",
+            )
         )
     except EmbeddingError as exc:
-        repo.status = "failed"
-        repo.error_message = str(exc)[:1000]
-        db.commit()
-        db.refresh(repo)
-        raise
+        logger.warning("Skipping vector embeddings for repo %s: %s", repo.id, exc)
+        vectors = [None] * len(pending_chunks)
+        embedding_notice = (
+            "Indexed AST, dependency graph, and keyword search (vector embeddings skipped: "
+            f"{str(exc)[:180]}). Click Re-analyze later when Gemini quota resets."
+        )
 
     if on_progress:
         on_progress("saving", 90)
@@ -201,7 +208,7 @@ def analyze_repository(
     repo.default_branch = snapshot.branch
     repo.commit_sha = snapshot.commit_sha
     repo.last_indexed_at = datetime.now(timezone.utc)
-    repo.error_message = None
+    repo.error_message = embedding_notice
     repo.architecture_summary = None  # Invalidate cached overview for new snapshot
 
     db.commit()
