@@ -17,6 +17,7 @@ import { ArchitecturePanel } from './ArchitecturePanel'
 import { ChatPanel } from './ChatPanel'
 import type { ChatPanelHandle } from './ChatPanel'
 import { InsightsPanel } from './InsightsPanel'
+import { OnboardingPanel } from './OnboardingPanel'
 import { PrAnalyzerPanel } from './PrAnalyzerPanel'
 
 interface CodeExplorerProps {
@@ -50,12 +51,13 @@ export function CodeExplorer({ token, repo, onBack }: CodeExplorerProps) {
   const [searchQuery, setSearchQuery] = useState('')
   const [searching, setSearching] = useState(false)
   const [searchResults, setSearchResults] = useState<SearchResultItem[] | null>(null)
-  const [activeTab, setActiveTab] = useState<'explorer' | 'architecture' | 'insights' | 'pr'>(
-    'explorer',
-  )
+  const [activeTab, setActiveTab] = useState<
+    'explorer' | 'architecture' | 'insights' | 'pr' | 'onboarding'
+  >('explorer')
   const [archVisited, setArchVisited] = useState(false)
   const [insightsVisited, setInsightsVisited] = useState(false)
   const [prVisited, setPrVisited] = useState(false)
+  const [onboardingVisited, setOnboardingVisited] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
   const lineRefs = useRef<Record<number, HTMLDivElement | null>>({})
@@ -229,6 +231,20 @@ export function CodeExplorer({ token, repo, onBack }: CodeExplorerProps) {
             }`}
           >
             PR &amp; Blast Radius
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setActiveTab('onboarding')
+              setOnboardingVisited(true)
+            }}
+            className={`rounded-lg px-3 py-1.5 text-xs font-medium transition cursor-pointer ${
+              activeTab === 'onboarding'
+                ? 'bg-indigo-600 text-white'
+                : 'border border-slate-700 text-slate-300 hover:bg-slate-800'
+            }`}
+          >
+            Developer Onboarding
           </button>
         </div>
       </div>
@@ -529,6 +545,23 @@ export function CodeExplorer({ token, repo, onBack }: CodeExplorerProps) {
             onOpenFile={(fileId) => {
               setActiveTab('explorer')
               void handleSelectFile(fileId)
+            }}
+          />
+        </div>
+      )}
+
+      {onboardingVisited && (
+        <div className={activeTab === 'onboarding' ? 'block' : 'hidden'}>
+          <OnboardingPanel
+            token={token}
+            repoId={repo.id}
+            onOpenFile={(fileId, range) => {
+              setActiveTab('explorer')
+              void handleSelectFile(fileId, range ?? null)
+            }}
+            onAskQuestion={(question) => {
+              setActiveTab('explorer')
+              chatRef.current?.askQuestion(question)
             }}
           />
         </div>

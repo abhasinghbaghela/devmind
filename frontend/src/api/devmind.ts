@@ -370,6 +370,78 @@ export interface PRAnalysisResponse {
   ai_review: PRReviewSummaryItem
 }
 
+export interface OnboardingEntryPoint {
+  file_id: string
+  path: string
+  language: string
+  kind: string
+  reason: string
+}
+
+export interface OnboardingImportantModule {
+  file_id: string
+  path: string
+  language: string
+  loc: number
+  in_degree: number
+  out_degree: number
+  depth: number
+  hotspot_score: number
+  role_summary: string
+}
+
+export interface OnboardingEnvVar {
+  name: string
+  locations: string[]
+}
+
+export interface OnboardingReadingStep {
+  step_number: number
+  file_id: string
+  path: string
+  stage: string
+  reason: string
+  depth: number
+}
+
+export interface OnboardingBlueprintResponse {
+  repo_id: string
+  repo_name: string
+  default_branch: string | null
+  detected_stack: string[]
+  entry_points: OnboardingEntryPoint[]
+  important_modules: OnboardingImportantModule[]
+  env_vars: OnboardingEnvVar[]
+  env_security_note: string
+  reading_path: OnboardingReadingStep[]
+  setup_steps: string[]
+  starter_questions: string[]
+}
+
+export interface OnboardingFlowStep {
+  title: string
+  description: string
+  file_id: string
+  file_path: string
+  symbol_name: string | null
+}
+
+export interface OnboardingCitation {
+  file_id: string
+  file_path: string
+  start_line: number
+  end_line: number
+  reason: string
+}
+
+export interface OnboardingWalkthroughResponse {
+  repo_id: string
+  overview: string
+  execution_flow_steps: OnboardingFlowStep[]
+  run_and_config_notes: string[]
+  citations: OnboardingCitation[]
+}
+
 async function extractErrorMessage(response: Response): Promise<string> {
   try {
     const body = (await response.json()) as {
@@ -784,6 +856,28 @@ export function analyzePullRequest(
       method: 'POST',
       body: JSON.stringify({ pr_input: prInput }),
     },
+    token,
+  )
+}
+
+export function getRepositoryOnboarding(
+  token: string,
+  repoId: string,
+): Promise<OnboardingBlueprintResponse> {
+  return requestJson<OnboardingBlueprintResponse>(
+    `/api/repositories/${repoId}/onboarding`,
+    { method: 'GET' },
+    token,
+  )
+}
+
+export function generateOnboardingWalkthrough(
+  token: string,
+  repoId: string,
+): Promise<OnboardingWalkthroughResponse> {
+  return requestJson<OnboardingWalkthroughResponse>(
+    `/api/repositories/${repoId}/onboarding/guide`,
+    { method: 'POST' },
     token,
   )
 }

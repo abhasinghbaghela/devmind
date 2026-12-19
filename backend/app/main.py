@@ -4,6 +4,7 @@ from app.api.chat import router as chat_router
 from app.api.files import router as files_router
 from app.api.insights import router as insights_router
 from app.api.jobs import router as jobs_router
+from app.api.onboarding import router as onboarding_router
 from app.api.repositories import router as repositories_router
 from app.api.search import router as search_router
 from fastapi import FastAPI, Request, status
@@ -50,6 +51,7 @@ app.include_router(chat_router)
 app.include_router(architecture_router)
 app.include_router(insights_router)
 app.include_router(jobs_router)
+app.include_router(onboarding_router)
 
 @app.get("/api/health")
 def health_check() -> JSONResponse:

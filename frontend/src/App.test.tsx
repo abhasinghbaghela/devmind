@@ -105,6 +105,68 @@ describe('DevMind App', () => {
           },
         ])
       }
+      if (url.endsWith('/api/repositories/repo-1/onboarding')) {
+        return jsonResponse({
+          repo_id: 'repo-1',
+          repo_name: 'karpathy/micrograd',
+          default_branch: 'master',
+          detected_stack: ['Python'],
+          entry_points: [
+            {
+              file_id: 'file-1',
+              path: 'micrograd/engine.py',
+              language: 'python',
+              kind: 'top_level_module',
+              reason: 'Top-level scalar engine module',
+            },
+          ],
+          important_modules: [],
+          env_vars: [
+            {
+              name: 'MICROGRAD_DEBUG',
+              locations: ['micrograd/engine.py:1'],
+            },
+          ],
+          env_security_note: 'Only variable names are exposed.',
+          reading_path: [
+            {
+              step_number: 1,
+              file_id: 'file-1',
+              path: 'micrograd/engine.py',
+              stage: '1. Entry Point',
+              reason: 'Core entry module',
+              depth: 0,
+            },
+          ],
+          setup_steps: ['Run pytest -v'],
+          starter_questions: ['How does autograd work?'],
+        })
+      }
+      if (url.endsWith('/api/repositories/repo-1/onboarding/guide')) {
+        return jsonResponse({
+          repo_id: 'repo-1',
+          overview: 'Execution starts in micrograd/engine.py via greet().',
+          execution_flow_steps: [
+            {
+              title: 'Greet Step',
+              description: 'Returns hi.',
+              file_id: 'file-1',
+              file_path: 'micrograd/engine.py',
+              symbol_name: 'greet',
+            },
+          ],
+          run_and_config_notes: ['Run pytest -v'],
+          citations: [
+            {
+              file_id: 'file-1',
+              file_path: 'micrograd/engine.py',
+              start_line: 1,
+              end_line: 2,
+              reason: 'Defines greet()',
+            },
+          ],
+        })
+      }
       throw new Error(`Unexpected fetch URL: ${url}`)
     })
 
@@ -521,6 +583,68 @@ describe('DevMind App', () => {
           },
         })
       }
+      if (url.endsWith('/api/repositories/repo-1/onboarding')) {
+        return jsonResponse({
+          repo_id: 'repo-1',
+          repo_name: 'karpathy/micrograd',
+          default_branch: 'master',
+          detected_stack: ['Python'],
+          entry_points: [
+            {
+              file_id: 'file-1',
+              path: 'micrograd/engine.py',
+              language: 'python',
+              kind: 'top_level_module',
+              reason: 'Top-level scalar engine module',
+            },
+          ],
+          important_modules: [],
+          env_vars: [
+            {
+              name: 'MICROGRAD_DEBUG',
+              locations: ['micrograd/engine.py:1'],
+            },
+          ],
+          env_security_note: 'Only variable names are exposed.',
+          reading_path: [
+            {
+              step_number: 1,
+              file_id: 'file-1',
+              path: 'micrograd/engine.py',
+              stage: '1. Entry Point',
+              reason: 'Core entry module',
+              depth: 0,
+            },
+          ],
+          setup_steps: ['Run pytest -v'],
+          starter_questions: ['How does autograd work?'],
+        })
+      }
+      if (url.endsWith('/api/repositories/repo-1/onboarding/guide')) {
+        return jsonResponse({
+          repo_id: 'repo-1',
+          overview: 'Execution starts in micrograd/engine.py via greet().',
+          execution_flow_steps: [
+            {
+              title: 'Greet Step',
+              description: 'Returns hi.',
+              file_id: 'file-1',
+              file_path: 'micrograd/engine.py',
+              symbol_name: 'greet',
+            },
+          ],
+          run_and_config_notes: ['Run pytest -v'],
+          citations: [
+            {
+              file_id: 'file-1',
+              file_path: 'micrograd/engine.py',
+              start_line: 1,
+              end_line: 2,
+              reason: 'Defines greet()',
+            },
+          ],
+        })
+      }
       throw new Error(`Unexpected fetch URL: ${url}`)
     })
 
@@ -626,5 +750,17 @@ describe('DevMind App', () => {
     expect(screen.getByText('27.5 / 100')).toBeInTheDocument()
     expect(screen.getByText('tests/unit/test_engine.py')).toBeInTheDocument()
     expect(screen.getByText('Add unit test for greet')).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: /Developer Onboarding/i }))
+
+    await waitFor(() => {
+      expect(screen.getByText('MICROGRAD_DEBUG')).toBeInTheDocument()
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Generate AI Walkthrough' }))
+
+    await waitFor(() => {
+      expect(screen.getByText('Execution starts in micrograd/engine.py via greet().')).toBeInTheDocument()
+    })
+    expect(screen.getByText('Greet Step', { exact: false })).toBeInTheDocument()
   })
 })
