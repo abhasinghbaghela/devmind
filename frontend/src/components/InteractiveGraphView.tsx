@@ -21,6 +21,8 @@ import {
   type InteractiveGraphNode,
   type InteractiveGraphResponse,
 } from '../api/devmind'
+import { HighlightedCodeLine } from './ui/CodeHighlight'
+import { SearchIcon } from './ui/Icons'
 
 type EdgeViewMode = 'both' | 'imports' | 'calls'
 
@@ -38,17 +40,17 @@ function FileGraphNode({ data }: NodeProps<Node<FileNodeData>>) {
   const fileName = segments[segments.length - 1] ?? node.path
   const dirPath = segments.length > 1 ? segments.slice(0, -1).join('/') : '.'
 
-  let borderClass = 'border-slate-700 bg-slate-900/95'
+  let borderClass = 'border-white/10 bg-[#12151c]'
   if (isSelected) {
-    borderClass = 'border-indigo-400 bg-indigo-950/90 ring-2 ring-indigo-400/50'
+    borderClass = 'border-indigo-400 bg-indigo-950/90 ring-2 ring-indigo-400/40'
   } else if (isImpacted) {
-    borderClass = 'border-amber-400 bg-amber-950/70 ring-1 ring-amber-400/40'
+    borderClass = 'border-amber-400 bg-amber-950/70 ring-1 ring-amber-400/35'
   } else if (node.in_cycle) {
-    borderClass = 'border-rose-500/80 bg-rose-950/40'
+    borderClass = 'border-rose-500/75 bg-rose-950/35'
   } else if (node.hotspot_score >= 60) {
-    borderClass = 'border-amber-500/60 bg-slate-900/95'
+    borderClass = 'border-amber-500/50 bg-[#12151c]'
   } else if (isNeighbor) {
-    borderClass = 'border-cyan-400/70 bg-slate-900/95'
+    borderClass = 'border-sky-400/65 bg-[#12151c]'
   }
 
   return (
@@ -60,32 +62,32 @@ function FileGraphNode({ data }: NodeProps<Node<FileNodeData>>) {
       <Handle
         type="target"
         position={Position.Left}
-        className="!h-2 !w-2 !border-slate-900 !bg-indigo-400"
+        className="!h-2 !w-2 !border-[#090b10] !bg-indigo-400"
       />
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
-          <div className="truncate font-mono text-xs font-semibold text-slate-100">
+          <div className="truncate font-mono text-xs font-semibold text-zinc-100">
             {fileName}
           </div>
-          <div className="truncate text-[10px] text-slate-400">{dirPath}</div>
+          <div className="truncate font-mono text-[10px] text-zinc-500">{dirPath}</div>
         </div>
-        <span className="shrink-0 rounded bg-slate-800 px-1.5 py-0.5 text-[10px] font-medium text-indigo-300">
+        <span className="shrink-0 rounded bg-white/[0.06] px-1.5 py-0.5 font-mono text-[10px] font-medium text-indigo-300">
           D{node.depth}
         </span>
       </div>
 
       <div className="mt-2 flex flex-wrap items-center gap-1 text-[10px]">
-        <span className="rounded bg-slate-800 px-1.5 py-0.5 text-slate-300">
+        <span className="rounded bg-white/[0.05] px-1.5 py-0.5 text-zinc-300">
           {node.language}
         </span>
-        <span className="rounded bg-slate-800 px-1.5 py-0.5 text-slate-300">
+        <span className="rounded bg-white/[0.05] px-1.5 py-0.5 tabular-nums text-zinc-300">
           {node.symbols.length} sym
         </span>
-        <span className="rounded bg-slate-800 px-1.5 py-0.5 text-slate-400">
+        <span className="rounded bg-white/[0.05] px-1.5 py-0.5 tabular-nums text-zinc-400">
           {node.in_degree} in / {node.out_degree} out
         </span>
         {node.hotspot_score >= 40 && (
-          <span className="rounded bg-amber-500/20 px-1.5 py-0.5 font-medium text-amber-300">
+          <span className="rounded bg-amber-500/20 px-1.5 py-0.5 font-medium tabular-nums text-amber-300">
             {node.hotspot_score.toFixed(0)}
           </span>
         )}
@@ -99,7 +101,7 @@ function FileGraphNode({ data }: NodeProps<Node<FileNodeData>>) {
       <Handle
         type="source"
         position={Position.Right}
-        className="!h-2 !w-2 !border-slate-900 !bg-cyan-400"
+        className="!h-2 !w-2 !border-[#090b10] !bg-sky-400"
       />
     </div>
   )
@@ -295,14 +297,14 @@ export function InteractiveGraphView({
           animated: touchesSelected,
           markerEnd: {
             type: MarkerType.ArrowClosed,
-            color: touchesSelected ? '#818cf8' : '#475569',
+            color: touchesSelected ? '#818cf8' : '#52525b',
           },
           style: {
-            stroke: touchesSelected ? '#818cf8' : '#475569',
+            stroke: touchesSelected ? '#818cf8' : '#3f3f46',
             strokeWidth: touchesSelected ? 2 : 1.25,
           },
-          labelStyle: { fill: '#cbd5e1', fontSize: 10 },
-          labelBgStyle: { fill: '#0f172a', fillOpacity: 0.85 },
+          labelStyle: { fill: '#e4e4e7', fontSize: 10 },
+          labelBgStyle: { fill: '#090b10', fillOpacity: 0.9 },
         })
       }
     }
@@ -322,15 +324,15 @@ export function InteractiveGraphView({
           label: touchesSelected ? `${call.callee_name}() L${call.line_number}` : undefined,
           markerEnd: {
             type: MarkerType.ArrowClosed,
-            color: touchesSelected ? '#22d3ee' : '#0e7490',
+            color: touchesSelected ? '#38bdf8' : '#0369a1',
           },
           style: {
-            stroke: touchesSelected ? '#22d3ee' : '#155e75',
+            stroke: touchesSelected ? '#38bdf8' : '#075985',
             strokeDasharray: '5 3',
             strokeWidth: touchesSelected ? 2 : 1.15,
           },
-          labelStyle: { fill: '#a5f3fc', fontSize: 10 },
-          labelBgStyle: { fill: '#0f172a', fillOpacity: 0.85 },
+          labelStyle: { fill: '#bae6fd', fontSize: 10 },
+          labelBgStyle: { fill: '#090b10', fillOpacity: 0.9 },
         })
       }
     }
@@ -381,17 +383,20 @@ export function InteractiveGraphView({
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-800 bg-slate-900/70 p-3">
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-white/[0.07] bg-[#090b10] p-3">
         <div className="flex flex-wrap items-center gap-2">
-          <input
-            type="text"
-            value={filterText}
-            onChange={(e) => setFilterText(e.target.value)}
-            placeholder="Filter nodes by path or symbol..."
-            aria-label="Filter graph nodes"
-            className="w-60 rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs text-slate-100 placeholder-slate-500 focus:border-indigo-500 focus:outline-none"
-          />
-          <div className="flex items-center rounded-lg border border-slate-700 bg-slate-950 p-0.5 text-xs">
+          <div className="relative">
+            <SearchIcon className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-zinc-500" />
+            <input
+              type="text"
+              value={filterText}
+              onChange={(e) => setFilterText(e.target.value)}
+              placeholder="Filter nodes by path or symbol..."
+              aria-label="Filter graph nodes"
+              className="w-60 rounded-lg border border-white/[0.09] bg-[#12151c] py-1.5 pl-8 pr-3 text-xs text-zinc-100 placeholder-zinc-500 focus:border-indigo-400/60 focus:outline-none"
+            />
+          </div>
+          <div className="flex items-center rounded-lg border border-white/[0.08] bg-[#12151c] p-0.5 text-xs">
             {(
               [
                 ['both', 'Imports + Calls'],
@@ -403,10 +408,10 @@ export function InteractiveGraphView({
                 key={mode}
                 type="button"
                 onClick={() => setEdgeMode(mode)}
-                className={`rounded-md px-2.5 py-1 transition ${
+                className={`rounded-md px-2.5 py-1 transition cursor-pointer ${
                   edgeMode === mode
                     ? 'bg-indigo-600 font-medium text-white'
-                    : 'text-slate-300 hover:text-white'
+                    : 'text-zinc-400 hover:text-white'
                 }`}
               >
                 {label}
@@ -415,26 +420,26 @@ export function InteractiveGraphView({
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-3 text-xs text-slate-400">
+        <div className="flex flex-wrap items-center gap-3 text-xs text-zinc-400">
           <span>
-            Showing <strong className="text-slate-200">{flowNodes.length}</strong> nodes
+            Nodes <strong className="font-mono tabular-nums text-zinc-200">{flowNodes.length}</strong>
           </span>
           <span>
-            Max depth <strong className="text-indigo-300">{graph.max_depth}</strong>
+            Max depth <strong className="font-mono tabular-nums text-indigo-300">{graph.max_depth}</strong>
           </span>
           <span>
-            Imports <strong className="text-slate-200">{graph.total_import_edges}</strong>
+            Imports <strong className="font-mono tabular-nums text-zinc-200">{graph.total_import_edges}</strong>
           </span>
           <span>
-            Calls <strong className="text-cyan-300">{graph.total_call_edges}</strong>
+            Calls <strong className="font-mono tabular-nums text-sky-300">{graph.total_call_edges}</strong>
           </span>
         </div>
       </div>
 
       <div className="grid gap-4 lg:grid-cols-[1.65fr_1fr]">
-        <div className="h-[540px] w-full overflow-hidden rounded-xl border border-slate-800 bg-slate-950">
+        <div className="h-[540px] w-full overflow-hidden rounded-xl border border-white/[0.08] bg-[#090b10]">
           {flowNodes.length === 0 ? (
-            <div className="flex h-full items-center justify-center p-6 text-sm text-slate-500">
+            <div className="flex h-full items-center justify-center p-6 text-sm text-zinc-500">
               No graph nodes match your filter.
             </div>
           ) : (
@@ -449,18 +454,18 @@ export function InteractiveGraphView({
               maxZoom={1.75}
               proOptions={{ hideAttribution: true }}
             >
-              <Background color="#1e293b" gap={20} />
-              <Controls className="!border-slate-700 !bg-slate-900 !text-slate-200" />
+              <Background color="#1e2230" gap={20} />
+              <Controls />
               <MiniMap
                 pannable
                 zoomable
-                className="!border-slate-700 !bg-slate-900/90"
+                className="!border-white/10 !bg-[#12151c]"
                 nodeColor={(n) => {
                   const nodeData = n.data as FileNodeData | undefined
                   if (nodeData?.isSelected) return '#818cf8'
                   if (nodeData?.node.in_cycle) return '#f43f5e'
                   if ((nodeData?.node.hotspot_score ?? 0) >= 60) return '#f59e0b'
-                  return '#334155'
+                  return '#3f3f46'
                 }}
               />
             </ReactFlow>
@@ -469,25 +474,25 @@ export function InteractiveGraphView({
 
         <aside
           aria-label="Graph Node Inspector"
-          className="flex h-[540px] flex-col overflow-hidden rounded-xl border border-slate-800 bg-slate-900/80"
+          className="flex h-[540px] flex-col overflow-hidden rounded-xl border border-white/[0.08] bg-[#0d0f14]"
         >
           {!selectedNode ? (
-            <div className="flex flex-1 items-center justify-center p-6 text-sm text-slate-500">
+            <div className="flex flex-1 items-center justify-center p-6 text-sm text-zinc-500">
               Click any node in the graph to inspect dependencies, calls, and source code.
             </div>
           ) : (
             <div className="flex-1 space-y-4 overflow-y-auto p-4 text-xs">
-              <div className="border-b border-slate-800 pb-3">
+              <div className="border-b border-white/[0.07] pb-3">
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
-                    <h4 className="truncate font-mono text-sm font-semibold text-slate-100">
+                    <h4 className="truncate font-mono text-sm font-semibold text-zinc-100">
                       {selectedNode.path}
                     </h4>
-                    <p className="mt-1 text-slate-400">
-                      {selectedNode.language} · {selectedNode.loc} LOC · {selectedNode.branch_count} branches · Depth {selectedNode.depth}
+                    <p className="mt-1 text-zinc-400">
+                      {selectedNode.language} &middot; {selectedNode.loc} LOC &middot; {selectedNode.branch_count} branches &middot; Depth {selectedNode.depth}
                     </p>
                   </div>
-                  <span className="shrink-0 rounded-full bg-amber-500/20 px-2 py-0.5 font-semibold text-amber-300">
+                  <span className="shrink-0 rounded-full border border-amber-500/30 bg-amber-500/15 px-2 py-0.5 font-mono text-[11px] font-semibold text-amber-300">
                     Hotspot {selectedNode.hotspot_score.toFixed(1)}
                   </span>
                 </div>
@@ -496,7 +501,7 @@ export function InteractiveGraphView({
                   <button
                     type="button"
                     onClick={() => onOpenFile(selectedNode.file_id)}
-                    className="rounded-lg bg-indigo-600 px-2.5 py-1.5 font-medium text-white hover:bg-indigo-500"
+                    className="rounded-lg bg-indigo-600 px-2.5 py-1.5 font-medium text-white hover:bg-indigo-500 cursor-pointer"
                   >
                     Open in Code Explorer
                   </button>
@@ -504,7 +509,7 @@ export function InteractiveGraphView({
                     type="button"
                     onClick={() => void handleInspectImpact()}
                     disabled={loadingBlast}
-                    className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-2.5 py-1.5 font-medium text-amber-200 hover:bg-amber-500/20 disabled:opacity-50"
+                    className="rounded-lg border border-amber-500/35 bg-amber-500/10 px-2.5 py-1.5 font-medium text-amber-200 hover:bg-amber-500/20 disabled:opacity-50 cursor-pointer"
                   >
                     {loadingBlast ? 'Calculating...' : 'Show Modification Impact'}
                   </button>
@@ -517,7 +522,7 @@ export function InteractiveGraphView({
                         `hotspot=${selectedNode.hotspot_score.toFixed(1)}`,
                       ])
                     }
-                    className="rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-slate-200 hover:border-slate-500"
+                    className="rounded-lg border border-white/[0.1] bg-white/[0.03] px-2.5 py-1.5 text-zinc-200 hover:bg-white/[0.08] cursor-pointer"
                   >
                     Ask AI
                   </button>
@@ -541,27 +546,25 @@ export function InteractiveGraphView({
                     </span>
                   </div>
                   {blastRadius.direct_impacted.length > 0 && (
-                    <div className="text-slate-300">
-                      Direct:{' '}
-                      {blastRadius.direct_impacted.map((item) => item.path).join(', ')}
+                    <div className="text-zinc-300">
+                      Direct: {blastRadius.direct_impacted.map((item) => item.path).join(', ')}
                     </div>
                   )}
                   {blastRadius.transitive_impacted.length > 0 && (
-                    <div className="text-slate-400">
-                      Transitive:{' '}
-                      {blastRadius.transitive_impacted.map((item) => item.path).join(', ')}
+                    <div className="text-zinc-400">
+                      Transitive: {blastRadius.transitive_impacted.map((item) => item.path).join(', ')}
                     </div>
                   )}
                 </div>
               )}
 
               <div className="grid grid-cols-2 gap-3">
-                <div className="rounded-lg border border-slate-800 bg-slate-950/70 p-2.5">
-                  <div className="font-semibold text-slate-200">
+                <div className="rounded-lg border border-white/[0.07] bg-[#090b10] p-2.5">
+                  <div className="font-semibold text-zinc-200">
                     Incoming Imports ({selectedImports.incoming.length})
                   </div>
                   {selectedImports.incoming.length === 0 ? (
-                    <p className="mt-1 text-slate-500">None</p>
+                    <p className="mt-1 text-zinc-500">None</p>
                   ) : (
                     <ul className="mt-1.5 space-y-1">
                       {selectedImports.incoming.map((edge) => (
@@ -569,9 +572,9 @@ export function InteractiveGraphView({
                           <button
                             type="button"
                             onClick={() => handleSelectFile(edge.source_file_id)}
-                            className="truncate text-left font-mono text-indigo-300 hover:underline"
+                            className="truncate text-left font-mono text-indigo-300 hover:underline cursor-pointer"
                           >
-                            ← {edge.source_path}
+                            &larr; {edge.source_path}
                           </button>
                         </li>
                       ))}
@@ -579,12 +582,12 @@ export function InteractiveGraphView({
                   )}
                 </div>
 
-                <div className="rounded-lg border border-slate-800 bg-slate-950/70 p-2.5">
-                  <div className="font-semibold text-slate-200">
+                <div className="rounded-lg border border-white/[0.07] bg-[#090b10] p-2.5">
+                  <div className="font-semibold text-zinc-200">
                     Outgoing Imports ({selectedImports.outgoing.length})
                   </div>
                   {selectedImports.outgoing.length === 0 ? (
-                    <p className="mt-1 text-slate-500">None</p>
+                    <p className="mt-1 text-zinc-500">None</p>
                   ) : (
                     <ul className="mt-1.5 space-y-1">
                       {selectedImports.outgoing.map((edge) => (
@@ -592,9 +595,9 @@ export function InteractiveGraphView({
                           <button
                             type="button"
                             onClick={() => handleSelectFile(edge.target_file_id)}
-                            className="truncate text-left font-mono text-cyan-300 hover:underline"
+                            className="truncate text-left font-mono text-sky-300 hover:underline cursor-pointer"
                           >
-                            → {edge.target_path}
+                            &rarr; {edge.target_path}
                           </button>
                         </li>
                       ))}
@@ -603,23 +606,23 @@ export function InteractiveGraphView({
                 </div>
               </div>
 
-              <div className="rounded-lg border border-slate-800 bg-slate-950/70 p-2.5">
-                <div className="font-semibold text-slate-200">
+              <div className="rounded-lg border border-white/[0.07] bg-[#090b10] p-2.5">
+                <div className="font-semibold text-zinc-200">
                   Symbol Calls ({selectedCalls.incoming.length} in / {selectedCalls.outgoing.length} out)
                 </div>
                 {selectedCalls.incoming.length === 0 && selectedCalls.outgoing.length === 0 ? (
-                  <p className="mt-1 text-slate-500">No resolved cross-symbol calls for this file.</p>
+                  <p className="mt-1 text-zinc-500">No resolved cross-symbol calls for this file.</p>
                 ) : (
                   <div className="mt-1.5 space-y-1 font-mono text-[11px]">
                     {selectedCalls.outgoing.map((call) => (
                       <div key={`out-${call.id}`} className="flex items-center justify-between gap-2">
-                        <span className="truncate text-cyan-300">
-                          {call.caller_name} → {call.callee_name}()
+                        <span className="truncate text-sky-300">
+                          {call.caller_name} &rarr; {call.callee_name}()
                         </span>
                         <button
                           type="button"
                           onClick={() => handleSelectFile(call.target_file_id)}
-                          className="shrink-0 text-slate-400 hover:text-slate-200"
+                          className="shrink-0 text-zinc-400 hover:text-zinc-200 cursor-pointer"
                         >
                           {call.target_path}:L{call.line_number}
                         </button>
@@ -628,12 +631,12 @@ export function InteractiveGraphView({
                     {selectedCalls.incoming.map((call) => (
                       <div key={`in-${call.id}`} className="flex items-center justify-between gap-2">
                         <span className="truncate text-indigo-300">
-                          {call.caller_name} → {call.callee_name}()
+                          {call.caller_name} &rarr; {call.callee_name}()
                         </span>
                         <button
                           type="button"
                           onClick={() => handleSelectFile(call.source_file_id)}
-                          className="shrink-0 text-slate-400 hover:text-slate-200"
+                          className="shrink-0 text-zinc-400 hover:text-zinc-200 cursor-pointer"
                         >
                           {call.source_path}:L{call.line_number}
                         </button>
@@ -643,12 +646,12 @@ export function InteractiveGraphView({
                 )}
               </div>
 
-              <div className="rounded-lg border border-slate-800 bg-slate-950/70 p-2.5">
-                <div className="font-semibold text-slate-200">
+              <div className="rounded-lg border border-white/[0.07] bg-[#090b10] p-2.5">
+                <div className="font-semibold text-zinc-200">
                   Symbols ({selectedNode.symbols.length})
                 </div>
                 {selectedNode.symbols.length === 0 ? (
-                  <p className="mt-1 text-slate-500">No AST symbols extracted.</p>
+                  <p className="mt-1 text-zinc-500">No AST symbols extracted.</p>
                 ) : (
                   <div className="mt-1.5 flex flex-wrap gap-1.5">
                     {selectedNode.symbols.map((sym) => {
@@ -658,10 +661,10 @@ export function InteractiveGraphView({
                           key={sym.id}
                           type="button"
                           onClick={() => setSelectedSymbol(active ? null : sym)}
-                          className={`rounded border px-2 py-0.5 font-mono text-[11px] transition ${
+                          className={`rounded border px-2 py-0.5 font-mono text-[11px] transition cursor-pointer ${
                             active
                               ? 'border-indigo-400 bg-indigo-500/20 text-indigo-200'
-                              : 'border-slate-700 bg-slate-900 text-slate-300 hover:border-slate-500'
+                              : 'border-white/[0.08] bg-[#12151c] text-zinc-300 hover:border-white/20'
                           }`}
                         >
                           {sym.symbol_type}: {sym.name} (L{sym.start_line}-{sym.end_line})
@@ -672,9 +675,9 @@ export function InteractiveGraphView({
                 )}
               </div>
 
-              <div className="rounded-lg border border-slate-800 bg-slate-950 p-2.5">
+              <div className="rounded-lg border border-white/[0.07] bg-[#090b10] p-2.5">
                 <div className="mb-1.5 flex items-center justify-between">
-                  <span className="font-semibold text-slate-200">Source Preview</span>
+                  <span className="font-semibold text-zinc-200">Source Preview</span>
                   {selectedSymbol && (
                     <span className="text-[11px] text-indigo-300">
                       Highlighting {selectedSymbol.name} (L{selectedSymbol.start_line}-{selectedSymbol.end_line})
@@ -682,13 +685,13 @@ export function InteractiveGraphView({
                   )}
                 </div>
                 {loadingSource ? (
-                  <p className="text-slate-500">Loading source...</p>
+                  <p className="text-zinc-500">Loading source...</p>
                 ) : sourceError ? (
                   <p className="text-rose-300">{sourceError}</p>
                 ) : sourceLines.length === 0 ? (
-                  <p className="text-slate-500">No source preview available.</p>
+                  <p className="text-zinc-500">No source preview available.</p>
                 ) : (
-                  <pre className="max-h-52 overflow-auto font-mono text-[11px] leading-relaxed text-slate-300">
+                  <pre className="max-h-52 overflow-auto font-mono text-[11px] leading-relaxed">
                     {sourceLines.map((line, index) => {
                       const lineNo = index + 1
                       const isHighlighted =
@@ -699,13 +702,18 @@ export function InteractiveGraphView({
                         <div
                           key={lineNo}
                           className={`flex gap-2 px-1 ${
-                            isHighlighted ? 'bg-indigo-500/20 text-indigo-100' : ''
+                            isHighlighted ? 'bg-indigo-500/20' : ''
                           }`}
                         >
-                          <span className="w-8 shrink-0 select-none text-right text-slate-600">
+                          <span className="w-8 shrink-0 select-none text-right tabular-nums text-zinc-600">
                             {lineNo}
                           </span>
-                          <span className="whitespace-pre">{line}</span>
+                          <span className="whitespace-pre">
+                            <HighlightedCodeLine
+                              line={line}
+                              language={selectedNode.language}
+                            />
+                          </span>
                         </div>
                       )
                     })}

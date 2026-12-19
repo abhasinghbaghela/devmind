@@ -8,8 +8,10 @@ import {
   getRepositoryArchitecture,
 } from '../api/devmind'
 import type { ArchitectureResponse, InteractiveGraphResponse } from '../api/devmind'
-import { InteractiveGraphView } from './InteractiveGraphView'
 import { sanitizeMermaidSvg } from '../utils/sanitize'
+import { InteractiveGraphView } from './InteractiveGraphView'
+import { SectionCard, SkeletonBlock, StatusBadge, type BadgeTone } from './ui/Primitives'
+import { SparklesIcon } from './ui/Icons'
 
 interface ArchitecturePanelProps {
   token: string
@@ -18,10 +20,10 @@ interface ArchitecturePanelProps {
   onAskAboutFile: (filePath: string, reasons: string[]) => void
 }
 
-function scoreBadgeClass(score: number): string {
-  if (score >= 65) return 'bg-rose-500/15 text-rose-300 border-rose-500/30'
-  if (score >= 35) return 'bg-amber-500/15 text-amber-300 border-amber-500/30'
-  return 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30'
+function scoreTone(score: number): BadgeTone {
+  if (score >= 65) return 'rose'
+  if (score >= 35) return 'amber'
+  return 'emerald'
 }
 
 export function ArchitecturePanel({
@@ -78,7 +80,6 @@ export function ArchitecturePanel({
 
     async function renderDiagram(diagramText: string) {
       try {
-        // securityLevel: 'strict' blocks embedded scripts/HTML inside Mermaid labels
         mermaid.initialize({
           startOnLoad: false,
           theme: 'dark',
@@ -90,7 +91,6 @@ export function ArchitecturePanel({
           setSvgMarkup(sanitizeMermaidSvg(svg))
         }
       } catch {
-        // Gracefully fall back to raw Mermaid source (e.g., inside jsdom unit tests)
         if (!cancelled) {
           setSvgMarkup(null)
         }
@@ -150,8 +150,13 @@ export function ArchitecturePanel({
 
   if (loading) {
     return (
-      <div className="rounded-xl border border-slate-800 bg-slate-900 p-6 text-xs text-slate-400">
-        Loading dependency graph &amp; structural insights...
+      <div className="space-y-4">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+          <SkeletonBlock className="h-24 w-full" />
+          <SkeletonBlock className="h-24 w-full" />
+          <SkeletonBlock className="h-24 w-full" />
+        </div>
+        <SkeletonBlock className="h-96 w-full" />
       </div>
     )
   }
@@ -165,23 +170,27 @@ export function ArchitecturePanel({
   }
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-5">
       {error && (
-        <p className="rounded-lg bg-rose-500/10 px-4 py-2 text-xs text-rose-400">
+        <p className="rounded-lg border border-rose-500/30 bg-rose-500/10 px-4 py-2 text-xs text-rose-300">
           {error}
         </p>
       )}
 
-      {/* Structural Summary Cards */}
+      {/* Structural Summary KPIs */}
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-        <div className="rounded-xl border border-slate-800 bg-slate-900 p-4">
-          <p className="text-xs text-slate-400">Indexed Source Files</p>
-          <p className="mt-1 text-2xl font-semibold text-white">{data.total_files}</p>
-          <div className="mt-2 flex flex-wrap gap-1.5">
+        <div className="rounded-xl border border-white/[0.08] bg-[#12151c] p-4">
+          <p className="text-[11px] uppercase tracking-wider text-zinc-500">
+            Indexed Source Files
+          </p>
+          <p className="mt-1 font-mono text-2xl font-semibold tabular-nums text-white">
+            {data.total_files}
+          </p>
+          <div className="mt-2.5 flex flex-wrap gap-1.5">
             {Object.entries(data.language_breakdown).map(([lang, count]) => (
               <span
                 key={lang}
-                className="rounded bg-slate-800 px-2 py-0.5 text-[11px] text-slate-300"
+                className="rounded-md border border-white/[0.07] bg-white/[0.03] px-2 py-0.5 font-mono text-[11px] text-zinc-300"
               >
                 {lang}: {count}
               </span>
@@ -189,24 +198,30 @@ export function ArchitecturePanel({
           </div>
         </div>
 
-        <div className="rounded-xl border border-slate-800 bg-slate-900 p-4">
-          <p className="text-xs text-slate-400">Internal Import Edges</p>
-          <p className="mt-1 text-2xl font-semibold text-white">{data.total_edges}</p>
-          <p className="mt-2 text-[11px] text-slate-500">
+        <div className="rounded-xl border border-white/[0.08] bg-[#12151c] p-4">
+          <p className="text-[11px] uppercase tracking-wider text-zinc-500">
+            Internal Import Edges
+          </p>
+          <p className="mt-1 font-mono text-2xl font-semibold tabular-nums text-white">
+            {data.total_edges}
+          </p>
+          <p className="mt-2.5 text-[11px] text-zinc-500">
             Directed dependencies extracted from AST imports
           </p>
         </div>
 
-        <div className="rounded-xl border border-slate-800 bg-slate-900 p-4">
-          <p className="text-xs text-slate-400">Circular Dependencies</p>
+        <div className="rounded-xl border border-white/[0.08] bg-[#12151c] p-4">
+          <p className="text-[11px] uppercase tracking-wider text-zinc-500">
+            Circular Dependencies
+          </p>
           <p
-            className={`mt-1 text-2xl font-semibold ${
+            className={`mt-1 font-mono text-2xl font-semibold tabular-nums ${
               data.cycles.length === 0 ? 'text-emerald-400' : 'text-rose-400'
             }`}
           >
             {data.cycles.length}
           </p>
-          <p className="mt-2 text-[11px] text-slate-500">
+          <p className="mt-2.5 text-[11px] text-zinc-500">
             {data.cycles.length === 0
               ? 'Clean acyclic dependency graph'
               : 'Cycles detected via 3-color DFS'}
@@ -217,7 +232,7 @@ export function ArchitecturePanel({
       {data.cycles.length > 0 && (
         <section className="rounded-xl border border-rose-500/30 bg-rose-500/10 p-4">
           <h3 className="text-xs font-semibold uppercase tracking-wider text-rose-300">
-            Circular Imports Detected
+            Circular Imports Detected ({data.cycles.length})
           </h3>
           <ul className="mt-2 space-y-1 font-mono text-xs text-rose-200">
             {data.cycles.map((cycle, idx) => (
@@ -228,77 +243,66 @@ export function ArchitecturePanel({
       )}
 
       {/* AI Architecture Overview */}
-      <section className="rounded-xl border border-slate-800 bg-slate-900 p-5">
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-3">
-          <div>
-            <h3 className="text-sm font-semibold text-white">
-              AI Architecture Overview
-            </h3>
-            <p className="text-[11px] text-slate-400">
-              Synthesized from real dependency edges, AST symbols, and file metrics
-            </p>
-          </div>
-          <div className="flex flex-wrap gap-2">
+      <SectionCard
+        title="AI Architecture Overview"
+        subtitle="Synthesized from real dependency edges, AST symbols, and file metrics."
+        actions={
+          <>
             <button
               type="button"
               onClick={() =>
                 void handleGenerateSummary(Boolean(data.architecture_summary))
               }
               disabled={generatingSummary}
-              className="rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-medium text-white transition hover:bg-indigo-500 disabled:opacity-50 cursor-pointer"
+              className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-medium text-white transition hover:bg-indigo-500 disabled:opacity-50 cursor-pointer"
             >
+              <SparklesIcon className="h-3.5 w-3.5" />
               {generatingSummary
                 ? 'Generating...'
                 : data.architecture_summary
-                  ? 'Regenerate Overview'
+                  ? 'Regenerate'
                   : 'Generate AI Overview'}
             </button>
             <button
               type="button"
               onClick={handleDownloadDocs}
-              className="rounded-lg border border-slate-700 px-3 py-1.5 text-xs text-slate-300 hover:bg-slate-800 cursor-pointer"
+              className="rounded-lg border border-white/[0.09] bg-white/[0.03] px-3 py-1.5 text-xs text-zinc-300 hover:bg-white/[0.07] cursor-pointer"
             >
               Export Markdown
             </button>
-          </div>
-        </div>
-
-        <div className="mt-3 text-xs leading-relaxed text-slate-200">
+          </>
+        }
+      >
+        <div className="text-xs leading-relaxed text-zinc-200">
           {data.architecture_summary ? (
-            <div className="space-y-2 [&_h1]:text-sm [&_h1]:font-semibold [&_h2]:text-sm [&_h2]:font-semibold [&_h3]:text-xs [&_h3]:font-semibold [&_code]:rounded [&_code]:bg-slate-800 [&_code]:px-1 [&_ul]:list-disc [&_ul]:pl-4 [&_ol]:list-decimal [&_ol]:pl-4">
+            <div className="space-y-2 [&_h1]:text-sm [&_h1]:font-semibold [&_h2]:text-sm [&_h2]:font-semibold [&_h3]:text-xs [&_h3]:font-semibold [&_code]:rounded [&_code]:bg-white/[0.06] [&_code]:px-1 [&_ul]:list-disc [&_ul]:pl-4 [&_ol]:list-decimal [&_ol]:pl-4">
               <Markdown rehypePlugins={[rehypeSanitize]}>
                 {data.architecture_summary}
               </Markdown>
             </div>
           ) : (
-            <p className="text-slate-400">
+            <p className="text-zinc-400">
               Click <strong>Generate AI Overview</strong> to create and cache an onboarding guide for this repository.
             </p>
           )}
         </div>
-      </section>
+      </SectionCard>
 
       {/* Interactive Codebase & Call Graph Explorer + Mermaid Fallback */}
-      <section className="rounded-xl border border-slate-800 bg-slate-900 p-5">
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-3">
-          <div>
-            <h3 className="text-sm font-semibold text-white">
-              Interactive Codebase &amp; Call Graph Explorer
-            </h3>
-            <p className="text-[11px] text-slate-400">
-              Explore file imports, resolved cross-file symbol calls, dependency depth, and modification blast radius
-            </p>
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
+      <SectionCard
+        title="Interactive Codebase & Call Graph Explorer"
+        subtitle="Explore file imports, resolved cross-file symbol calls, dependency depth, and modification blast radius."
+        actions={
+          <>
             {graphData && (
-              <div className="flex rounded-lg border border-slate-700 bg-slate-950 p-0.5 text-xs">
+              <div className="flex rounded-lg border border-white/[0.08] bg-[#090b10] p-0.5 text-xs">
                 <button
                   type="button"
                   onClick={() => setDiagramTab('interactive')}
                   className={`rounded-md px-2.5 py-1 transition cursor-pointer ${
                     diagramTab === 'interactive'
                       ? 'bg-indigo-600 font-medium text-white'
-                      : 'text-slate-300 hover:text-white'
+                      : 'text-zinc-400 hover:text-white'
                   }`}
                 >
                   Interactive Graph
@@ -309,7 +313,7 @@ export function ArchitecturePanel({
                   className={`rounded-md px-2.5 py-1 transition cursor-pointer ${
                     diagramTab === 'mermaid'
                       ? 'bg-indigo-600 font-medium text-white'
-                      : 'text-slate-300 hover:text-white'
+                      : 'text-zinc-400 hover:text-white'
                   }`}
                 >
                   Mermaid Diagram
@@ -322,83 +326,71 @@ export function ArchitecturePanel({
                 <button
                   type="button"
                   onClick={() => setShowMermaidCode((prev) => !prev)}
-                  className="rounded-lg border border-slate-700 px-3 py-1 text-xs text-slate-300 hover:bg-slate-800 cursor-pointer"
+                  className="rounded-lg border border-white/[0.09] px-3 py-1 text-xs text-zinc-300 hover:bg-white/[0.06] cursor-pointer"
                 >
                   {showMermaidCode ? 'View Diagram' : 'View Mermaid Code'}
                 </button>
                 <button
                   type="button"
                   onClick={() => void handleCopyMermaid()}
-                  className="rounded-lg border border-slate-700 px-3 py-1 text-xs text-slate-300 hover:bg-slate-800 cursor-pointer"
+                  className="rounded-lg border border-white/[0.09] px-3 py-1 text-xs text-zinc-300 hover:bg-white/[0.06] cursor-pointer"
                 >
                   {copiedDiagram ? 'Copied!' : 'Copy Mermaid'}
                 </button>
               </>
             )}
+          </>
+        }
+      >
+        {diagramTab === 'interactive' && graphData ? (
+          <InteractiveGraphView
+            token={token}
+            repoId={repoId}
+            graph={graphData}
+            onOpenFile={onOpenFile}
+            onAskAboutFile={onAskAboutFile}
+          />
+        ) : (
+          <div className="overflow-auto rounded-lg border border-white/[0.06] bg-[#090b10] p-4">
+            {!showMermaidCode && svgMarkup ? (
+              <div
+                className="min-w-[320px]"
+                dangerouslySetInnerHTML={{ __html: svgMarkup }}
+              />
+            ) : (
+              <pre className="font-mono text-xs text-zinc-300 whitespace-pre-wrap">
+                {data.mermaid_diagram}
+              </pre>
+            )}
           </div>
-        </div>
-
-        <div className="mt-4">
-          {diagramTab === 'interactive' && graphData ? (
-            <InteractiveGraphView
-              token={token}
-              repoId={repoId}
-              graph={graphData}
-              onOpenFile={onOpenFile}
-              onAskAboutFile={onAskAboutFile}
-            />
-          ) : (
-            <div className="overflow-auto rounded-lg bg-slate-950 p-4">
-              {!showMermaidCode && svgMarkup ? (
-                <div
-                  className="min-w-[320px]"
-                  dangerouslySetInnerHTML={{ __html: svgMarkup }}
-                />
-              ) : (
-                <pre className="font-mono text-xs text-slate-300 whitespace-pre-wrap">
-                  {data.mermaid_diagram}
-                </pre>
-              )}
-            </div>
-          )}
-        </div>
-      </section>
+        )}
+      </SectionCard>
 
       {/* Ranked Explainable Hotspot Files */}
-      <section className="rounded-xl border border-slate-800 bg-slate-900 p-5">
-        <div className="border-b border-slate-800 pb-3">
-          <h3 className="text-sm font-semibold text-white">
-            High-Impact &amp; Complexity Hotspots
-          </h3>
-          <p className="text-[11px] text-slate-400">
-            Ranked transparently by fan-in centrality, AST branching, and lines of code
-          </p>
-        </div>
-
-        <ul className="mt-3 divide-y divide-slate-800">
+      <SectionCard
+        title="High-Impact & Complexity Hotspots"
+        subtitle="Ranked transparently by fan-in centrality, AST branching complexity, and lines of code."
+      >
+        <ul className="divide-y divide-white/[0.06]">
           {data.hotspots.slice(0, 15).map((item) => (
             <li
               key={item.file_id}
-              className="flex flex-wrap items-center justify-between gap-3 py-3"
+              className="flex flex-wrap items-center justify-between gap-3 py-3 first:pt-0 last:pb-0"
             >
-              <div className="min-w-0 space-y-1">
+              <div className="min-w-0 space-y-1.5">
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="truncate font-mono text-xs font-medium text-white">
                     {item.path}
                   </span>
-                  <span
-                    className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold ${scoreBadgeClass(
-                      item.hotspot_score,
-                    )}`}
-                  >
+                  <StatusBadge tone={scoreTone(item.hotspot_score)}>
                     Score {item.hotspot_score}
-                  </span>
+                  </StatusBadge>
                 </div>
                 <div className="flex flex-wrap gap-1.5">
                   {item.reasons.map((reason) => (
                     <span
                       key={reason}
-                      className="rounded bg-slate-800/80 px-2 py-0.5 text-[11px] text-slate-300"
+                      className="rounded-md border border-white/[0.06] bg-white/[0.03] px-2 py-0.5 text-[11px] text-zinc-300"
                     >
                       {reason}
                     </span>
@@ -410,7 +402,7 @@ export function ArchitecturePanel({
                 <button
                   type="button"
                   onClick={() => onOpenFile(item.file_id)}
-                  className="rounded-lg border border-slate-700 px-2.5 py-1 text-xs text-slate-200 hover:bg-slate-800 cursor-pointer"
+                  className="rounded-lg border border-white/[0.09] px-2.5 py-1 text-xs text-zinc-200 hover:bg-white/[0.06] cursor-pointer"
                 >
                   Open File
                 </button>
@@ -425,7 +417,7 @@ export function ArchitecturePanel({
             </li>
           ))}
         </ul>
-      </section>
+      </SectionCard>
     </div>
   )
 }

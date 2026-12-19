@@ -6,7 +6,7 @@ import {
   useRef,
   useState,
 } from 'react'
-import type { FormEvent } from 'react'
+import type { ComponentPropsWithoutRef, FormEvent } from 'react'
 import Markdown from 'react-markdown'
 import rehypeSanitize from 'rehype-sanitize'
 import {
@@ -21,6 +21,9 @@ import type {
   CitationItem,
   Conversation,
 } from '../api/devmind'
+import { HighlightedCodeBlock } from './ui/CodeHighlight'
+import { CheckIcon, CopyIcon, SparklesIcon } from './ui/Icons'
+import { SkeletonBlock } from './ui/Primitives'
 
 export interface ChatPanelHandle {
   askQuestion: (promptText: string) => void
@@ -31,6 +34,68 @@ interface ChatPanelProps {
   repoId: string
   repoName: string
   onJumpToCitation: (citation: CitationItem) => void
+}
+
+function ChatCodeBlock({
+  className,
+  children,
+}: ComponentPropsWithoutRef<'code'>) {
+  const [copied, setCopied] = useState(false)
+  const rawText = String(children ?? '')
+  const langMatch = /language-([A-Za-z0-9_-]+)/.exec(className ?? '')
+  const isMultiline = rawText.includes('\n') || Boolean(langMatch)
+
+  if (!isMultiline) {
+    return (
+      <code className="rounded border border-white/[0.08] bg-white/[0.05] px-1.5 py-0.5 font-mono text-[11px] text-indigo-200">
+        {children}
+      </code>
+    )
+  }
+
+  const language = langMatch?.[1] ?? 'code'
+
+  async function handleCopy() {
+    if (!navigator.clipboard?.writeText) return
+    await navigator.clipboard.writeText(rawText)
+    setCopied(true)
+    window.setTimeout(() => setCopied(false), 1600)
+  }
+
+  return (
+    <div className="my-2 overflow-hidden rounded-lg border border-white/[0.09] bg-[#090b10]">
+      <div className="flex items-center justify-between border-b border-white/[0.06] bg-white/[0.02] px-3 py-1.5">
+        <span className="font-mono text-[10px] uppercase tracking-wider text-zinc-400">
+          {language}
+        </span>
+        <button
+          type="button"
+          onClick={() => void handleCopy()}
+          className="inline-flex items-center gap-1 text-[10px] text-zinc-400 hover:text-white cursor-pointer"
+        >
+          {copied ? (
+            <>
+              <CheckIcon className="h-3 w-3 text-emerald-400" />
+              <span>Copied</span>
+            </>
+          ) : (
+            <>
+              <CopyIcon className="h-3 w-3" />
+              <span>Copy</span>
+            </>
+          )}
+        </button>
+      </div>
+      <div className="overflow-x-auto p-3">
+        <HighlightedCodeBlock code={rawText} language={language} />
+      </div>
+    </div>
+  )
+}
+
+const MARKDOWN_COMPONENTS = {
+  code: ChatCodeBlock,
+  pre: ({ children }: ComponentPropsWithoutRef<'pre'>) => <>{children}</>,
 }
 
 export const ChatPanel = forwardRef<ChatPanelHandle, ChatPanelProps>(
@@ -228,16 +293,25 @@ export const ChatPanel = forwardRef<ChatPanelHandle, ChatPanelProps>(
       void submitQuestion(current)
     }
 
+    const suggestedPrompts = [
+      `Summarize the overall architecture of ${repoName}.`,
+      'Trace the primary execution flow from entry point to core logic.',
+      'Which modules carry the highest complexity or coupling risk?',
+    ]
+
     return (
-      <section className="flex flex-col rounded-xl border border-slate-800 bg-slate-900 p-4">
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-3">
-          <div>
-            <h3 className="text-sm font-semibold text-white">
-              Ask DevMind AI
-            </h3>
-            <p className="text-[11px] text-slate-400">
-              Grounded answers with verified citations for {repoName}
-            </p>
+      <section className="flex flex-col rounded-xl border border-white/[0.08] bg-[#12151c] p-4 shadow-[inset_0_1px_0_0_rgba(255,255,255,0.03)]">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.06] pb-3">
+          <div className="flex items-center gap-2.5">
+            <div className="flex h-7 w-7 items-center justify-center rounded-lg border border-indigo-500/30 bg-indigo-500/10 text-indigo-300">
+              <SparklesIcon className="h-3.5 w-3.5" />
+            </div>
+            <div>
+              <h3 className="text-sm font-semibold text-white">Ask DevMind AI</h3>
+              <p className="text-[11px] text-zinc-400">
+                Grounded RAG responses with verified source citations for {repoName}
+              </p>
+            </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
@@ -252,7 +326,7 @@ export const ChatPanel = forwardRef<ChatPanelHandle, ChatPanelProps>(
                   }
                 }}
                 disabled={streaming}
-                className="max-w-[180px] rounded-lg border border-slate-700 bg-slate-950 px-2 py-1 text-xs text-slate-200 focus:border-indigo-500 focus:outline-none"
+                className="max-w-[200px] rounded-lg border border-white/[0.1] bg-[#090b10] px-2.5 py-1 text-xs text-zinc-200 focus:border-indigo-400/60 focus:outline-none"
               >
                 {!activeConvId && <option value="">New Chat</option>}
                 {conversations.map((conv) => (
@@ -267,7 +341,7 @@ export const ChatPanel = forwardRef<ChatPanelHandle, ChatPanelProps>(
               type="button"
               onClick={handleNewChat}
               disabled={streaming}
-              className="rounded-lg border border-slate-700 px-2.5 py-1 text-xs text-slate-300 hover:bg-slate-800 disabled:opacity-50 cursor-pointer"
+              className="rounded-lg border border-white/[0.09] bg-white/[0.03] px-2.5 py-1 text-xs text-zinc-300 transition hover:bg-white/[0.08] disabled:opacity-50 cursor-pointer"
             >
               + New Chat
             </button>
@@ -277,7 +351,7 @@ export const ChatPanel = forwardRef<ChatPanelHandle, ChatPanelProps>(
                 type="button"
                 onClick={() => void handleDeleteConversation()}
                 disabled={streaming}
-                className="rounded-lg border border-rose-500/30 px-2.5 py-1 text-xs text-rose-400 hover:bg-rose-500/10 disabled:opacity-50 cursor-pointer"
+                className="rounded-lg border border-rose-500/25 px-2.5 py-1 text-xs text-rose-400 transition hover:bg-rose-500/10 disabled:opacity-50 cursor-pointer"
               >
                 Delete
               </button>
@@ -285,46 +359,70 @@ export const ChatPanel = forwardRef<ChatPanelHandle, ChatPanelProps>(
           </div>
         </div>
 
-        <div className="mt-3 h-[380px] space-y-3 overflow-y-auto rounded-lg bg-slate-950 p-3">
+        <div className="mt-3 h-[390px] space-y-3 overflow-y-auto rounded-xl border border-white/[0.05] bg-[#090b10] p-4">
           {loadingHistory && (
-            <p className="text-xs text-slate-400">Loading conversations...</p>
+            <div className="space-y-2.5">
+              <SkeletonBlock className="h-12 w-2/3" />
+              <SkeletonBlock className="ml-auto h-10 w-1/2" />
+            </div>
           )}
 
           {!loadingHistory && messages.length === 0 && !streaming && (
-            <div className="space-y-2 text-xs text-slate-400">
-              <p>
-                Ask anything about <span className="text-slate-200">{repoName}</span>,
-                or click <span className="text-indigo-300">Explain</span> next to any AST
-                symbol.
-              </p>
+            <div className="flex h-full flex-col justify-center space-y-4">
+              <div className="space-y-1 text-center">
+                <p className="text-xs font-medium text-zinc-200">
+                  Ask anything about <span className="font-mono text-indigo-300">{repoName}</span>
+                </p>
+                <p className="text-[11px] text-zinc-500">
+                  Try a starter question below or click <span className="text-indigo-300">Explain with AI</span> on any AST symbol above.
+                </p>
+              </div>
+              <div className="mx-auto grid max-w-2xl gap-2 sm:grid-cols-3">
+                {suggestedPrompts.map((prompt) => (
+                  <button
+                    key={prompt}
+                    type="button"
+                    onClick={() => void submitQuestion(prompt)}
+                    className="rounded-lg border border-white/[0.08] bg-[#12151c] p-2.5 text-left text-[11px] leading-relaxed text-zinc-300 transition hover:border-indigo-500/40 hover:text-white cursor-pointer"
+                  >
+                    {prompt}
+                  </button>
+                ))}
+              </div>
             </div>
           )}
 
           {messages.map((msg) => (
             <div
               key={msg.id}
-              className={`rounded-lg p-3 text-xs leading-relaxed ${
+              className={`rounded-xl p-3.5 text-xs leading-relaxed ${
                 msg.role === 'user'
-                  ? 'ml-8 bg-indigo-600/20 border border-indigo-500/30 text-indigo-100'
-                  : 'mr-4 bg-slate-900 border border-slate-800 text-slate-200'
+                  ? 'ml-10 border border-indigo-500/30 bg-indigo-600/15 text-indigo-100'
+                  : 'mr-4 border border-white/[0.07] bg-[#12151c] text-zinc-200'
               }`}
             >
-              <div className="mb-1 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
-                {msg.role === 'user' ? 'You' : 'DevMind AI'}
+              <div className="mb-1.5 flex items-center justify-between text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
+                <span>{msg.role === 'user' ? 'You' : 'DevMind AI'}</span>
               </div>
 
               {msg.role === 'user' ? (
                 <p className="whitespace-pre-wrap">{msg.content}</p>
               ) : (
-                <div className="space-y-2 [&_code]:rounded [&_code]:bg-slate-800 [&_code]:px-1 [&_code]:py-0.5 [&_code]:font-mono [&_pre]:overflow-x-auto [&_pre]:rounded-lg [&_pre]:bg-slate-950 [&_pre]:p-2.5 [&_ul]:list-disc [&_ul]:pl-4 [&_ol]:list-decimal [&_ol]:pl-4">
-                  <Markdown rehypePlugins={[rehypeSanitize]}>
+                <div className="space-y-2 [&_ul]:list-disc [&_ul]:pl-4 [&_ol]:list-decimal [&_ol]:pl-4">
+                  <Markdown
+                    rehypePlugins={[rehypeSanitize]}
+                    components={MARKDOWN_COMPONENTS}
+                  >
                     {msg.content}
                   </Markdown>
                 </div>
               )}
 
               {msg.citations_json && msg.citations_json.length > 0 && (
-                <div className="mt-2.5 flex flex-wrap gap-1.5 border-t border-slate-800 pt-2">
+                <div className="mt-3 flex flex-wrap items-center gap-1.5 border-t border-white/[0.06] pt-2.5">
+                  <span className="mr-1 text-[10px] font-medium uppercase tracking-wider text-zinc-500">
+                    Sources:
+                  </span>
                   {msg.citations_json.map((cit, idx) => (
                     <button
                       key={`${cit.file_id}-${cit.start_line}-${idx}`}
@@ -341,22 +439,29 @@ export const ChatPanel = forwardRef<ChatPanelHandle, ChatPanelProps>(
           ))}
 
           {streaming && (
-            <div className="mr-4 rounded-lg border border-indigo-500/30 bg-slate-900 p-3 text-xs text-slate-200">
-              <div className="mb-1 text-[10px] font-semibold uppercase tracking-wider text-indigo-300">
-                DevMind AI (Streaming...)
+            <div className="mr-4 rounded-xl border border-indigo-500/30 bg-[#12151c] p-3.5 text-xs text-zinc-200">
+              <div className="mb-1.5 flex items-center gap-2 text-[10px] font-semibold uppercase tracking-wider text-indigo-300">
+                <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-indigo-400" />
+                <span>DevMind AI (Streaming...)</span>
               </div>
               {streamingText ? (
-                <div className="space-y-2 [&_code]:rounded [&_code]:bg-slate-800 [&_code]:px-1 [&_code]:py-0.5 [&_code]:font-mono [&_pre]:overflow-x-auto [&_pre]:rounded-lg [&_pre]:bg-slate-950 [&_pre]:p-2.5">
-                  <Markdown rehypePlugins={[rehypeSanitize]}>
+                <div className="space-y-2 [&_ul]:list-disc [&_ul]:pl-4 [&_ol]:list-decimal [&_ol]:pl-4">
+                  <Markdown
+                    rehypePlugins={[rehypeSanitize]}
+                    components={MARKDOWN_COMPONENTS}
+                  >
                     {streamingText}
                   </Markdown>
                 </div>
               ) : (
-                <p className="text-slate-400">Searching codebase &amp; thinking...</p>
+                <p className="text-zinc-400">Searching codebase &amp; thinking...</p>
               )}
 
               {streamingSources.length > 0 && (
-                <div className="mt-2.5 flex flex-wrap gap-1.5 border-t border-slate-800 pt-2">
+                <div className="mt-3 flex flex-wrap items-center gap-1.5 border-t border-white/[0.06] pt-2.5">
+                  <span className="mr-1 text-[10px] font-medium uppercase tracking-wider text-zinc-500">
+                    Retrieved:
+                  </span>
                   {streamingSources.map((src, idx) => (
                     <button
                       key={`${src.file_id}-${src.start_line}-${idx}`}
@@ -376,7 +481,7 @@ export const ChatPanel = forwardRef<ChatPanelHandle, ChatPanelProps>(
         </div>
 
         {error && (
-          <p className="mt-2 rounded-lg bg-rose-500/10 px-3 py-2 text-xs text-rose-400">
+          <p className="mt-2.5 rounded-lg border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-300">
             {error}
           </p>
         )}
@@ -388,7 +493,7 @@ export const ChatPanel = forwardRef<ChatPanelHandle, ChatPanelProps>(
             onChange={(e) => setInputText(e.target.value)}
             disabled={streaming}
             placeholder="Ask how this codebase works..."
-            className="flex-1 rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white placeholder:text-slate-500 focus:border-indigo-500 focus:outline-none disabled:opacity-50"
+            className="flex-1 rounded-lg border border-white/[0.1] bg-[#090b10] px-3.5 py-2 text-xs text-white placeholder:text-zinc-500 focus:border-indigo-400/60 focus:outline-none focus:ring-2 focus:ring-indigo-500/25 disabled:opacity-50"
           />
           <button
             type="submit"

@@ -7,6 +7,8 @@ import type {
   OnboardingBlueprintResponse,
   OnboardingWalkthroughResponse,
 } from '../api/devmind'
+import { CompassIcon, SparklesIcon } from './ui/Icons'
+import { SectionCard, SkeletonBlock, StatusBadge } from './ui/Primitives'
 
 interface OnboardingPanelProps {
   token: string
@@ -68,8 +70,9 @@ export function OnboardingPanel({
 
   if (loading) {
     return (
-      <div className="rounded-xl border border-slate-800 bg-slate-900 p-6 text-sm text-slate-400">
-        Analyzing repository onboarding blueprint...
+      <div className="space-y-4">
+        <SkeletonBlock className="h-44 w-full" />
+        <SkeletonBlock className="h-56 w-full" />
       </div>
     )
   }
@@ -91,58 +94,56 @@ export function OnboardingPanel({
       )}
 
       {/* Header & Detected Stack */}
-      <section className="rounded-xl border border-slate-800 bg-slate-900 p-5 space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h3 className="text-sm font-semibold text-white">
-              Developer Onboarding Blueprint &mdash; {blueprint.repo_name}
-            </h3>
-            <p className="text-xs text-slate-400">
-              Entry points, dependency reading order, setup steps, and environment variable references
-            </p>
-          </div>
+      <SectionCard
+        title={
+          <span className="inline-flex items-center gap-2">
+            <CompassIcon className="h-4 w-4 text-indigo-400" />
+            <span>Developer Onboarding Blueprint &mdash; {blueprint.repo_name}</span>
+          </span>
+        }
+        subtitle="Entry points, dependency reading order, setup commands, and environment variable references."
+        actions={
           <div className="flex flex-wrap gap-1.5">
             {blueprint.detected_stack.map((tech) => (
-              <span
-                key={tech}
-                className="rounded-full border border-indigo-500/30 bg-indigo-500/10 px-2.5 py-0.5 text-[11px] font-medium text-indigo-200"
-              >
+              <StatusBadge key={tech} tone="indigo">
                 {tech}
-              </span>
+              </StatusBadge>
             ))}
           </div>
-        </div>
-
+        }
+      >
         <div className="grid gap-4 lg:grid-cols-2">
-          {/* Setup & Run Guide */}
-          <div className="rounded-lg border border-slate-800 bg-slate-950 p-4 space-y-2">
-            <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">
+          <div className="rounded-lg border border-white/[0.07] bg-[#090b10] p-4 space-y-2.5">
+            <div className="text-[11px] font-semibold uppercase tracking-wide text-zinc-400">
               How to Configure &amp; Run Locally
             </div>
-            <ol className="list-inside list-decimal space-y-1.5 text-xs text-slate-200">
+            <ol className="list-inside list-decimal space-y-1.5 text-xs leading-relaxed text-zinc-200">
               {blueprint.setup_steps.map((step, idx) => (
                 <li key={idx}>{step}</li>
               ))}
             </ol>
           </div>
 
-          {/* Safe Environment Variables */}
-          <div className="rounded-lg border border-slate-800 bg-slate-950 p-4 space-y-2">
-            <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">
+          <div className="rounded-lg border border-white/[0.07] bg-[#090b10] p-4 space-y-2.5">
+            <div className="text-[11px] font-semibold uppercase tracking-wide text-zinc-400">
               Environment Variables Referenced ({blueprint.env_vars.length})
             </div>
-            <p className="text-[11px] text-slate-500">{blueprint.env_security_note}</p>
+            <p className="text-[11px] text-zinc-500">{blueprint.env_security_note}</p>
             {blueprint.env_vars.length === 0 ? (
-              <p className="text-xs text-slate-400">No environment variable lookups detected in source files.</p>
+              <p className="text-xs text-zinc-400">
+                No environment variable lookups detected in source files.
+              </p>
             ) : (
               <div className="max-h-40 space-y-1.5 overflow-y-auto pr-1">
                 {blueprint.env_vars.map((envItem) => (
                   <div
                     key={envItem.name}
-                    className="flex flex-wrap items-center justify-between gap-2 rounded border border-slate-800 bg-slate-900 px-2.5 py-1.5 text-xs"
+                    className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-white/[0.07] bg-[#12151c] px-2.5 py-1.5 text-xs"
                   >
-                    <code className="font-mono font-semibold text-emerald-300">{envItem.name}</code>
-                    <span className="font-mono text-[11px] text-slate-400">
+                    <code className="font-mono font-semibold text-emerald-300">
+                      {envItem.name}
+                    </code>
+                    <span className="font-mono text-[11px] text-zinc-400">
                       {envItem.locations.join(', ')}
                     </span>
                   </div>
@@ -151,51 +152,48 @@ export function OnboardingPanel({
             )}
           </div>
         </div>
-      </section>
+      </SectionCard>
 
       {/* AI Onboarding Walkthrough */}
-      <section className="rounded-xl border border-slate-800 bg-slate-900 p-5 space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-3">
-          <div>
-            <h3 className="text-sm font-semibold text-white">AI Contributor Walkthrough</h3>
-            <p className="text-xs text-slate-400">
-              Source-cited execution flow and architectural walkthrough tailored for new contributors
-            </p>
-          </div>
+      <SectionCard
+        title="AI Contributor Walkthrough"
+        subtitle="Source-cited execution flow and architectural walkthrough tailored for new contributors."
+        actions={
           <button
             type="button"
             disabled={generating}
             onClick={() => void handleGenerateWalkthrough()}
-            className="rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-indigo-500 disabled:opacity-50 cursor-pointer"
+            className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-indigo-500 disabled:opacity-50 cursor-pointer"
           >
+            <SparklesIcon className="h-3.5 w-3.5" />
             {generating
               ? 'Generating Walkthrough...'
               : walkthrough
                 ? 'Regenerate Walkthrough'
                 : 'Generate AI Walkthrough'}
           </button>
-        </div>
-
+        }
+      >
         {!walkthrough ? (
-          <p className="text-xs text-slate-400">
+          <p className="text-xs text-zinc-400">
             Click <strong>Generate AI Walkthrough</strong> to create a grounded walkthrough of request/execution flow with verified line citations.
           </p>
         ) : (
           <div className="space-y-4">
-            <div className="rounded-lg border border-slate-800 bg-slate-950 p-3.5 text-xs leading-relaxed text-slate-200">
+            <div className="rounded-lg border border-white/[0.07] bg-[#090b10] p-3.5 text-xs leading-relaxed text-zinc-200">
               {walkthrough.overview}
             </div>
 
             {walkthrough.execution_flow_steps.length > 0 && (
               <div className="space-y-2">
-                <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">
+                <div className="text-[11px] font-semibold uppercase tracking-wide text-zinc-400">
                   Execution Flow
                 </div>
                 <div className="space-y-2">
                   {walkthrough.execution_flow_steps.map((step, idx) => (
                     <div
                       key={`${step.file_path}-${idx}`}
-                      className="rounded-lg border border-slate-800 bg-slate-950 p-3 space-y-1 text-xs"
+                      className="rounded-lg border border-white/[0.07] bg-[#090b10] p-3 space-y-1 text-xs"
                     >
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <span className="font-semibold text-white">
@@ -210,7 +208,7 @@ export function OnboardingPanel({
                           {step.symbol_name ? ` :: ${step.symbol_name}` : ''}
                         </button>
                       </div>
-                      <p className="text-slate-300">{step.description}</p>
+                      <p className="text-zinc-300">{step.description}</p>
                     </div>
                   ))}
                 </div>
@@ -219,7 +217,7 @@ export function OnboardingPanel({
 
             {walkthrough.citations.length > 0 && (
               <div className="space-y-2">
-                <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">
+                <div className="text-[11px] font-semibold uppercase tracking-wide text-zinc-400">
                   Verified Source Citations ({walkthrough.citations.length})
                 </div>
                 <div className="flex flex-wrap gap-2">
@@ -234,7 +232,7 @@ export function OnboardingPanel({
                         })
                       }
                       title={cit.reason}
-                      className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1 font-mono text-[11px] text-emerald-200 hover:bg-emerald-500/20 cursor-pointer"
+                      className="rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 font-mono text-[11px] text-emerald-200 hover:bg-emerald-500/20 cursor-pointer"
                     >
                       {cit.file_path}:{cit.start_line}-{cit.end_line}
                     </button>
@@ -244,16 +242,13 @@ export function OnboardingPanel({
             )}
           </div>
         )}
-      </section>
+      </SectionCard>
 
       {/* Entry Points & Suggested Reading Path */}
       <div className="grid gap-4 lg:grid-cols-2">
-        <section className="rounded-xl border border-slate-800 bg-slate-900 p-5 space-y-3">
-          <h3 className="text-sm font-semibold text-white">
-            Detected Entry Points ({blueprint.entry_points.length})
-          </h3>
+        <SectionCard title={`Detected Entry Points (${blueprint.entry_points.length})`}>
           {blueprint.entry_points.length === 0 ? (
-            <p className="text-xs text-slate-400">No explicit entry point files detected.</p>
+            <p className="text-xs text-zinc-400">No explicit entry point files detected.</p>
           ) : (
             <div className="space-y-2">
               {blueprint.entry_points.map((ep) => (
@@ -261,72 +256,64 @@ export function OnboardingPanel({
                   key={ep.file_id}
                   type="button"
                   onClick={() => onOpenFile(ep.file_id)}
-                  className="w-full rounded-lg border border-slate-800 bg-slate-950 p-3 text-left text-xs hover:border-indigo-500/40 cursor-pointer"
+                  className="w-full rounded-lg border border-white/[0.07] bg-[#090b10] p-3 text-left text-xs transition hover:border-indigo-500/40 cursor-pointer"
                 >
                   <div className="flex items-center justify-between gap-2">
                     <span className="font-mono font-medium text-indigo-300">{ep.path}</span>
-                    <span className="rounded bg-slate-800 px-2 py-0.5 text-[10px] text-slate-300">
-                      {ep.kind}
-                    </span>
+                    <StatusBadge tone="neutral">{ep.kind}</StatusBadge>
                   </div>
-                  <p className="mt-1 text-[11px] text-slate-400">{ep.reason}</p>
+                  <p className="mt-1 text-[11px] text-zinc-400">{ep.reason}</p>
                 </button>
               ))}
             </div>
           )}
-        </section>
+        </SectionCard>
 
-        <section className="rounded-xl border border-slate-800 bg-slate-900 p-5 space-y-3">
-          <h3 className="text-sm font-semibold text-white">
-            Suggested Contributor Reading Path ({blueprint.reading_path.length})
-          </h3>
+        <SectionCard title={`Suggested Contributor Reading Path (${blueprint.reading_path.length})`}>
           <div className="space-y-2">
             {blueprint.reading_path.map((step) => (
               <div
                 key={step.file_id}
-                className="flex items-start justify-between gap-3 rounded-lg border border-slate-800 bg-slate-950 p-3 text-xs"
+                className="flex items-start justify-between gap-3 rounded-lg border border-white/[0.07] bg-[#090b10] p-3 text-xs"
               >
-                <div className="min-w-0 space-y-0.5">
+                <div className="min-w-0 space-y-1">
                   <div className="flex flex-wrap items-center gap-2">
-                    <span className="rounded bg-indigo-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-indigo-300">
+                    <StatusBadge tone="indigo">
                       Step {step.step_number} &bull; {step.stage}
-                    </span>
-                    <span className="truncate font-mono text-slate-100">{step.path}</span>
+                    </StatusBadge>
+                    <span className="truncate font-mono text-zinc-100">{step.path}</span>
                   </div>
-                  <p className="text-[11px] text-slate-400">{step.reason}</p>
+                  <p className="text-[11px] text-zinc-400">{step.reason}</p>
                 </div>
                 <button
                   type="button"
                   onClick={() => onOpenFile(step.file_id)}
-                  className="shrink-0 rounded border border-slate-700 px-2.5 py-1 text-[11px] text-slate-200 hover:bg-slate-800 cursor-pointer"
+                  className="shrink-0 rounded-lg border border-white/[0.09] px-2.5 py-1 text-[11px] text-zinc-200 hover:bg-white/[0.06] cursor-pointer"
                 >
                   Open File
                 </button>
               </div>
             ))}
           </div>
-        </section>
+        </SectionCard>
       </div>
 
       {/* Starter Onboarding Questions */}
       {blueprint.starter_questions.length > 0 && (
-        <section className="rounded-xl border border-slate-800 bg-slate-900 p-5 space-y-2">
-          <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">
-            Ask AI Onboarding Assistant
-          </div>
+        <SectionCard title="Ask AI Onboarding Assistant">
           <div className="flex flex-wrap gap-2">
             {blueprint.starter_questions.map((question) => (
               <button
                 key={question}
                 type="button"
                 onClick={() => onAskQuestion(question)}
-                className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-left text-xs text-slate-200 hover:border-indigo-500/40 cursor-pointer"
+                className="rounded-lg border border-white/[0.08] bg-[#090b10] px-3 py-2 text-left text-xs text-zinc-200 transition hover:border-indigo-500/40 hover:text-white cursor-pointer"
               >
                 {question}
               </button>
             ))}
           </div>
-        </section>
+        </SectionCard>
       )}
     </div>
   )

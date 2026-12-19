@@ -8,35 +8,73 @@ import {
   listRepositories,
   listRepositoryJobs,
 } from '../api/devmind'
-import type { IngestionJob, Repository, User } from '../api/devmind'
+import type { IngestionJob, Repository } from '../api/devmind'
+import type { WorkspaceTab } from '../App'
 import { CodeExplorer } from './CodeExplorer'
+import {
+  AlertIcon,
+  BranchIcon,
+  RefreshIcon,
+  RepoIcon,
+} from './ui/Icons'
+import {
+  EmptyState,
+  SectionCard,
+  SkeletonBlock,
+  StatusBadge,
+  type BadgeTone,
+} from './ui/Primitives'
 
 interface RepoDashboardProps {
   token: string
-  user: User
-  onLogout: () => void
+  exploringRepo?: Repository | null
+  onExploreRepo?: (repo: Repository | null) => void
+  activeWorkspaceTab?: WorkspaceTab
+  onChangeWorkspaceTab?: (tab: WorkspaceTab) => void
 }
 
 const POLL_INTERVAL_MS = 800
 
-const STATUS_BADGE_STYLES: Record<string, string> = {
-  ready: 'bg-emerald-500/15 text-emerald-300',
-  queued: 'bg-indigo-500/15 text-indigo-300',
-  analyzing: 'bg-indigo-500/15 text-indigo-300',
-  failed: 'bg-rose-500/15 text-rose-300',
-  pending: 'bg-amber-500/15 text-amber-300',
+const STATUS_TONE: Record<string, BadgeTone> = {
+  ready: 'emerald',
+  queued: 'indigo',
+  analyzing: 'indigo',
+  failed: 'rose',
+  pending: 'amber',
 }
 
-export function RepoDashboard({ token, user, onLogout }: RepoDashboardProps) {
+const SAMPLE_REPOS = [
+  'https://github.com/karpathy/micrograd',
+  'https://github.com/pallets/flask',
+]
+
+export function RepoDashboard({
+  token,
+  exploringRepo: controlledRepo,
+  onExploreRepo,
+  activeWorkspaceTab,
+  onChangeWorkspaceTab,
+}: RepoDashboardProps) {
   const [repos, setRepos] = useState<Repository[]>([])
   const [loading, setLoading] = useState(true)
   const [githubUrl, setGithubUrl] = useState('')
   const [submitting, setSubmitting] = useState(false)
   const [activeJobs, setActiveJobs] = useState<Record<string, IngestionJob>>({})
   const [deletingId, setDeletingId] = useState<string | null>(null)
-  const [exploringRepo, setExploringRepo] = useState<Repository | null>(null)
+  const [internalExploringRepo, setInternalExploringRepo] = useState<Repository | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
+
+  const exploringRepo =
+    controlledRepo !== undefined ? controlledRepo : internalExploringRepo
+
+  function setExploring(repo: Repository | null) {
+    if (onExploreRepo) {
+      onExploreRepo(repo)
+    } else {
+      setInternalExploringRepo(repo)
+    }
+  }
 
   useEffect(() => {
     let cancelled = false
@@ -104,7 +142,9 @@ export function RepoDashboard({ token, user, onLogout }: RepoDashboardProps) {
               setRepos(refreshed)
 
               if (updated.status === 'completed') {
-                const finishedRepo = refreshed.find((item) => item.id === updated.repo_id)
+                const finishedRepo = refreshed.find(
+                  (item) => item.id === updated.repo_id,
+                )
                 if (finishedRepo?.error_message) {
                   setNotice(
                     `Indexed ${updated.files_indexed} files and ${updated.symbols_indexed} symbols (AST/Graph/Keyword ready; ${finishedRepo.error_message})`,
@@ -183,7 +223,7 @@ export function RepoDashboard({ token, user, onLogout }: RepoDashboardProps) {
         return next
       })
       if (exploringRepo?.id === repoId) {
-        setExploringRepo(null)
+        setExploring(null)
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to delete repository')
@@ -194,139 +234,215 @@ export function RepoDashboard({ token, user, onLogout }: RepoDashboardProps) {
 
   if (exploringRepo) {
     return (
-      <div className="space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-800 bg-slate-900 px-5 py-3">
-          <div className="text-sm">
-            <span className="text-slate-400">Signed in as </span>
-            <span className="font-medium text-white">{user.email}</span>
-          </div>
-          <button
-            type="button"
-            onClick={onLogout}
-            className="rounded-lg border border-slate-700 px-3 py-1.5 text-xs font-medium text-slate-300 transition hover:bg-slate-800 cursor-pointer"
-          >
-            Sign Out
-          </button>
-        </div>
-
-        <CodeExplorer
-          key={exploringRepo.id}
-          token={token}
-          repo={exploringRepo}
-          onBack={() => setExploringRepo(null)}
-        />
-      </div>
+      <CodeExplorer
+        key={exploringRepo.id}
+        token={token}
+        repo={exploringRepo}
+        activeTab={activeWorkspaceTab}
+        onChangeTab={onChangeWorkspaceTab}
+        onBack={() => setExploring(null)}
+      />
     )
   }
 
+  const readyCount = repos.filter((r) => r.status === 'ready').length
+  const failedOrPendingCount = repos.filter(
+    (r) => r.status === 'failed' || r.status === 'pending',
+  ).length
+  const activeCount = Object.values(activeJobs).filter(
+    (j) => j.status === 'queued' || j.status === 'running',
+  ).length
+
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-800 bg-slate-900 px-5 py-4">
-        <div className="text-sm">
-          <span className="text-slate-400">Signed in as </span>
-          <span className="font-medium text-white">{user.email}</span>
+      {/* Page Intro + Summary KPIs */}
+      <div className="flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <h2 className="text-xl font-semibold tracking-tight text-white">
+            Repositories
+          </h2>
+          <p className="mt-1 text-xs text-zinc-400">
+            Register public GitHub repositories to parse AST symbols, build dependency graphs, and run AI engineering analysis.
+          </p>
         </div>
-        <button
-          type="button"
-          onClick={onLogout}
-          className="rounded-lg border border-slate-700 px-3 py-1.5 text-xs font-medium text-slate-300 transition hover:bg-slate-800 cursor-pointer"
-        >
-          Sign Out
-        </button>
+
+        <div className="grid grid-cols-3 gap-2.5">
+          <div className="rounded-xl border border-white/[0.08] bg-[#12151c] px-4 py-2.5">
+            <div className="text-[10px] uppercase tracking-wider text-zinc-500">
+              Total
+            </div>
+            <div className="mt-0.5 font-mono text-base font-semibold tabular-nums text-white">
+              {repos.length}
+            </div>
+          </div>
+          <div className="rounded-xl border border-white/[0.08] bg-[#12151c] px-4 py-2.5">
+            <div className="text-[10px] uppercase tracking-wider text-zinc-500">
+              Ready
+            </div>
+            <div className="mt-0.5 font-mono text-base font-semibold tabular-nums text-emerald-400">
+              {readyCount}
+            </div>
+          </div>
+          <div className="rounded-xl border border-white/[0.08] bg-[#12151c] px-4 py-2.5">
+            <div className="text-[10px] uppercase tracking-wider text-zinc-500">
+              {activeCount > 0 ? 'Indexing' : 'Pending'}
+            </div>
+            <div className="mt-0.5 font-mono text-base font-semibold tabular-nums text-indigo-300">
+              {activeCount > 0 ? activeCount : failedOrPendingCount}
+            </div>
+          </div>
+        </div>
       </div>
 
-      <section className="rounded-xl border border-slate-800 bg-slate-900 p-6 shadow-lg">
-        <h2 className="text-base font-semibold text-white">Add GitHub Repository</h2>
-        <p className="mt-1 text-xs text-slate-400">
-          Paste a public HTTPS GitHub repository URL (for example: https://github.com/pallets/flask).
-        </p>
-
-        <form onSubmit={(e) => void handleAddRepo(e)} className="mt-4 flex flex-col gap-3 sm:flex-row">
+      {/* Add GitHub Repository */}
+      <SectionCard
+        title="Add GitHub Repository"
+        subtitle="Paste any public HTTPS GitHub URL to register and queue AST + vector indexing."
+      >
+        <form
+          onSubmit={(e) => void handleAddRepo(e)}
+          className="flex flex-col gap-3 sm:flex-row"
+        >
           <input
             type="url"
             required
             value={githubUrl}
             onChange={(e) => setGithubUrl(e.target.value)}
             placeholder="https://github.com/owner/repo"
-            className="flex-1 rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white placeholder:text-slate-500 focus:border-indigo-500 focus:outline-none"
+            className="flex-1 rounded-lg border border-white/[0.1] bg-[#090b10] px-3.5 py-2 text-sm text-white placeholder:text-zinc-500 transition focus:border-indigo-400/60 focus:outline-none focus:ring-2 focus:ring-indigo-500/25"
           />
           <button
             type="submit"
             disabled={submitting}
-            className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium text-white transition hover:bg-indigo-500 disabled:opacity-50 cursor-pointer"
+            className="shrink-0 rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium text-white shadow-sm transition hover:bg-indigo-500 disabled:opacity-50 cursor-pointer"
           >
             {submitting ? 'Adding...' : 'Add Repository'}
           </button>
         </form>
 
+        <div className="mt-3 flex flex-wrap items-center gap-2 text-[11px] text-zinc-500">
+          <span>Quick fill:</span>
+          {SAMPLE_REPOS.map((sample) => (
+            <button
+              key={sample}
+              type="button"
+              onClick={() => setGithubUrl(sample)}
+              className="rounded-md border border-white/[0.07] bg-white/[0.03] px-2 py-0.5 font-mono text-zinc-300 transition hover:border-indigo-500/40 hover:text-white cursor-pointer"
+            >
+              Try {sample.replace('https://github.com/', '')}
+            </button>
+          ))}
+        </div>
+
         {notice && (
-          <p className="mt-3 rounded-lg bg-emerald-500/10 px-3 py-2 text-xs text-emerald-300">
+          <div className="mt-3 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3.5 py-2.5 text-xs text-emerald-300">
             {notice}
-          </p>
+          </div>
         )}
 
         {error && (
-          <p className="mt-3 rounded-lg bg-rose-500/10 px-3 py-2 text-xs text-rose-400">
-            {error}
-          </p>
+          <div
+            role="alert"
+            className="mt-3 flex items-center gap-2 rounded-lg border border-rose-500/30 bg-rose-500/10 px-3.5 py-2.5 text-xs text-rose-300"
+          >
+            <AlertIcon className="h-4 w-4 shrink-0" />
+            <span>{error}</span>
+          </div>
         )}
-      </section>
+      </SectionCard>
 
-      <section className="rounded-xl border border-slate-800 bg-slate-900 p-6 shadow-lg">
-        <div className="flex items-center justify-between border-b border-slate-800 pb-3">
-          <h2 className="text-base font-semibold text-white">Your Repositories</h2>
-          <span className="text-xs text-slate-400">{repos.length} total</span>
-        </div>
-
-        {loading && <p className="mt-4 text-sm text-slate-400">Loading repositories...</p>}
+      {/* Repository List */}
+      <SectionCard
+        title="Your Repositories"
+        subtitle={`${repos.length} registered repository snapshot(s)`}
+      >
+        {loading && (
+          <div className="grid gap-4 md:grid-cols-2">
+            {[0, 1].map((idx) => (
+              <div
+                key={idx}
+                className="rounded-xl border border-white/[0.07] bg-[#090b10] p-4 space-y-3"
+              >
+                <SkeletonBlock className="h-4 w-44" />
+                <SkeletonBlock className="h-3 w-64" />
+                <div className="flex gap-2 pt-2">
+                  <SkeletonBlock className="h-8 w-24" />
+                  <SkeletonBlock className="h-8 w-24" />
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
 
         {!loading && repos.length === 0 && (
-          <p className="mt-4 text-sm text-slate-400">
-            No repositories registered yet. Add one above to get started!
-          </p>
+          <EmptyState
+            icon={<RepoIcon className="h-5 w-5" />}
+            title="No repositories registered yet"
+            description="Add a public GitHub repository above (for example karpathy/micrograd), then click Analyze to generate AST symbols, call graphs, and AI Q&A context."
+          />
         )}
 
         {!loading && repos.length > 0 && (
-          <ul className="mt-4 divide-y divide-slate-800">
+          <ul className="grid gap-4 md:grid-cols-2">
             {repos.map((repo) => {
               const activeJob = activeJobs[repo.id]
               const isAnalyzing = Boolean(
                 activeJob && (activeJob.status === 'queued' || activeJob.status === 'running'),
               )
               const displayStatus = isAnalyzing ? activeJob.current_step : repo.status
-              const badgeStyle =
-                STATUS_BADGE_STYLES[isAnalyzing ? 'analyzing' : repo.status] ??
-                STATUS_BADGE_STYLES.pending
+              const tone =
+                STATUS_TONE[isAnalyzing ? 'analyzing' : repo.status] ?? 'amber'
 
               return (
                 <li
                   key={repo.id}
-                  className="flex flex-wrap items-center justify-between gap-3 py-3"
+                  className="flex flex-col justify-between gap-4 rounded-xl border border-white/[0.08] bg-[#0c0e14] p-4 transition hover:border-white/[0.15]"
                 >
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-center gap-2">
-                      <span className="font-medium text-white">{repo.name}</span>
-                      <span
-                        className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${badgeStyle}`}
-                      >
+                  <div className="min-w-0 space-y-2.5">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="truncate text-sm font-semibold text-white">
+                          {repo.name}
+                        </div>
+                        <a
+                          href={repo.github_url}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="mt-0.5 block truncate font-mono text-[11px] text-zinc-500 transition hover:text-indigo-300"
+                        >
+                          {repo.github_url}
+                        </a>
+                      </div>
+
+                      <StatusBadge tone={tone} className="shrink-0">
+                        {isAnalyzing && (
+                          <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-indigo-300" />
+                        )}
                         {displayStatus}
-                      </span>
+                      </StatusBadge>
                     </div>
-                    <a
-                      href={repo.github_url}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="mt-0.5 block truncate text-xs text-slate-400 hover:text-indigo-400"
-                    >
-                      {repo.github_url}
-                    </a>
+
+                    {repo.commit_sha && (
+                      <div className="flex flex-wrap items-center gap-2 text-[11px] text-zinc-400">
+                        <span className="inline-flex items-center gap-1 rounded-md border border-white/[0.07] bg-white/[0.03] px-2 py-0.5 font-mono">
+                          <BranchIcon className="h-3 w-3 text-zinc-400" />
+                          {repo.default_branch ?? 'default'}
+                        </span>
+                        <span className="font-mono text-zinc-500">
+                          @ {repo.commit_sha.slice(0, 7)}
+                        </span>
+                      </div>
+                    )}
+
                     {isAnalyzing && activeJob && (
-                      <div className="mt-2 max-w-xs space-y-1">
+                      <div className="space-y-1.5 rounded-lg border border-indigo-500/20 bg-indigo-500/5 p-2.5">
                         <div className="flex justify-between text-[11px] text-indigo-300">
                           <span>Step: {activeJob.current_step}</span>
-                          <span>{activeJob.progress_pct}%</span>
+                          <span className="font-mono tabular-nums">
+                            {activeJob.progress_pct}%
+                          </span>
                         </div>
-                        <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-800">
+                        <div className="h-1.5 w-full overflow-hidden rounded-full bg-white/[0.07]">
                           <div
                             className="h-full rounded-full bg-indigo-500 transition-all duration-300"
                             style={{ width: `${activeJob.progress_pct}%` }}
@@ -334,53 +450,54 @@ export function RepoDashboard({ token, user, onLogout }: RepoDashboardProps) {
                         </div>
                       </div>
                     )}
-                    {repo.commit_sha && (
-                      <p className="mt-0.5 text-[11px] text-slate-500">
-                        Snapshot: {repo.default_branch ?? 'default'} @{' '}
-                        {repo.commit_sha.slice(0, 7)}
-                      </p>
-                    )}
+
                     {repo.status === 'failed' && repo.error_message && (
-                      <p className="mt-0.5 text-[11px] text-rose-400">
+                      <p className="rounded-lg border border-rose-500/25 bg-rose-500/10 px-2.5 py-1.5 text-[11px] text-rose-300">
                         {repo.error_message}
                       </p>
                     )}
+
                     {repo.status === 'ready' && repo.error_message && (
-                      <p className="mt-0.5 text-[11px] text-amber-300">
+                      <p className="rounded-lg border border-amber-500/25 bg-amber-500/10 px-2.5 py-1.5 text-[11px] text-amber-200">
                         {repo.error_message}
                       </p>
                     )}
                   </div>
 
-                  <div className="flex flex-wrap items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => void handleAnalyze(repo.id)}
-                      disabled={isAnalyzing}
-                      className="rounded-lg border border-indigo-500/40 bg-indigo-500/10 px-3 py-1.5 text-xs font-medium text-indigo-300 transition hover:bg-indigo-500/20 disabled:opacity-50 cursor-pointer"
-                    >
-                      {isAnalyzing
-                        ? 'Analyzing...'
-                        : repo.status === 'ready'
-                          ? 'Re-analyze'
-                          : 'Analyze'}
-                    </button>
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-t border-white/[0.06] pt-3">
+                    <div className="flex flex-wrap items-center gap-2">
+                      {repo.status === 'ready' && (
+                        <button
+                          type="button"
+                          onClick={() => setExploring(repo)}
+                          className="rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-medium text-white shadow-sm transition hover:bg-emerald-500 cursor-pointer"
+                        >
+                          Explore Code
+                        </button>
+                      )}
 
-                    {repo.status === 'ready' && (
                       <button
                         type="button"
-                        onClick={() => setExploringRepo(repo)}
-                        className="rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-medium text-white transition hover:bg-emerald-500 cursor-pointer"
+                        onClick={() => void handleAnalyze(repo.id)}
+                        disabled={isAnalyzing}
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-indigo-500/35 bg-indigo-500/10 px-3 py-1.5 text-xs font-medium text-indigo-200 transition hover:bg-indigo-500/20 disabled:opacity-50 cursor-pointer"
                       >
-                        Explore Code
+                        <RefreshIcon
+                          className={`h-3.5 w-3.5 ${isAnalyzing ? 'animate-spin' : ''}`}
+                        />
+                        {isAnalyzing
+                          ? 'Analyzing...'
+                          : repo.status === 'ready'
+                            ? 'Re-analyze'
+                            : 'Analyze'}
                       </button>
-                    )}
+                    </div>
 
                     <button
                       type="button"
                       onClick={() => void handleDelete(repo.id)}
                       disabled={deletingId === repo.id}
-                      className="rounded-lg border border-rose-500/30 px-3 py-1.5 text-xs font-medium text-rose-400 transition hover:bg-rose-500/10 disabled:opacity-50 cursor-pointer"
+                      className="rounded-lg border border-rose-500/25 px-2.5 py-1.5 text-xs font-medium text-rose-400 transition hover:bg-rose-500/10 disabled:opacity-50 cursor-pointer"
                     >
                       {deletingId === repo.id ? 'Deleting...' : 'Delete'}
                     </button>
@@ -390,7 +507,7 @@ export function RepoDashboard({ token, user, onLogout }: RepoDashboardProps) {
             })}
           </ul>
         )}
-      </section>
+      </SectionCard>
     </div>
   )
 }

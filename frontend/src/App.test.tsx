@@ -696,8 +696,13 @@ describe('DevMind App', () => {
     await waitFor(() => {
       expect(screen.getByText('AST Symbols (1)')).toBeInTheDocument()
     })
-    expect(screen.getByText('greet')).toBeInTheDocument()
-    expect(screen.getByText('def greet():')).toBeInTheDocument()
+    expect(screen.getAllByText('greet').length).toBeGreaterThanOrEqual(1)
+    expect(
+      screen.getByText(
+        (_content, element) =>
+          element?.tagName === 'SPAN' && element.textContent === 'def greet():',
+      ),
+    ).toBeInTheDocument()
 
     fireEvent.change(screen.getByPlaceholderText(/Smart code search/i), {
       target: { value: 'greet' },
