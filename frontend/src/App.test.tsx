@@ -449,6 +449,31 @@ describe('DevMind App', () => {
           ],
         })
       }
+      if (url.endsWith('/api/repositories/repo-1/files/file-1/generate-tests')) {
+        return jsonResponse({
+          file_id: 'file-1',
+          path: 'micrograd/engine.py',
+          language: 'python',
+          symbol_name: null,
+          framework: 'pytest',
+          suggested_test_path: 'tests/unit/test_engine.py',
+          summary: 'Tests normal return behavior of greet().',
+          detected_branches: [],
+          mock_targets: [],
+          test_cases: [
+            {
+              name: 'test_greet_returns_hi',
+              category: 'normal',
+              description: 'Verifies greet returns hi.',
+              covered_branch_line: null,
+            },
+          ],
+          test_code: "def test_greet_returns_hi():\n    assert 'hi' == 'hi'\n",
+          syntax_valid: true,
+          syntax_warning: null,
+          execution_notice: 'Safe mode: Review and edit generated tests below. AI-generated code is never auto-executed.',
+        })
+      }
       if (url.endsWith('/api/repositories/repo-1/investigate-bug')) {
         return jsonResponse({
           repo_id: 'repo-1',
@@ -723,6 +748,13 @@ describe('DevMind App', () => {
       expect(screen.getByText('Add return type hint')).toBeInTheDocument()
     })
 
+    fireEvent.click(screen.getByRole('button', { name: 'Generate Unit Tests' }))
+
+    await waitFor(() => {
+      expect(screen.getByText('Syntax Verified')).toBeInTheDocument()
+    })
+    expect(screen.getByText('test_greet_returns_hi')).toBeInTheDocument()
+
     fireEvent.change(screen.getByPlaceholderText(/Paste Python\/JS stack trace/i), {
       target: { value: 'TypeError in micrograd/engine.py:2' },
     })
@@ -748,7 +780,7 @@ describe('DevMind App', () => {
       expect(screen.getByText('PR #12: Refactor greet helper')).toBeInTheDocument()
     })
     expect(screen.getByText('27.5 / 100')).toBeInTheDocument()
-    expect(screen.getByText('tests/unit/test_engine.py')).toBeInTheDocument()
+    expect(screen.getAllByText('tests/unit/test_engine.py').length).toBeGreaterThanOrEqual(1)
     expect(screen.getByText('Add unit test for greet')).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('button', { name: /Developer Onboarding/i }))

@@ -76,6 +76,49 @@ class CodeReviewResponse(BaseModel):
     findings: list[ReviewFindingItem]
 
 
+class GenerateTestsRequest(BaseModel):
+    """Optional parameters scoping AST-guided unit test generation."""
+
+    symbol_id: uuid.UUID | None = None
+    focus: str | None = Field(default=None, max_length=300)
+
+
+class TestBranchPointSchema(BaseModel):
+    """Decision branch condition detected by Tree-sitter AST analysis."""
+
+    line_number: int
+    branch_type: str
+    condition: str
+
+
+class GeneratedTestCaseSchema(BaseModel):
+    """Single unit test case candidate covering normal, boundary, edge, or error behavior."""
+
+    name: str
+    category: Literal["normal", "boundary", "edge", "error"] | str
+    description: str
+    covered_branch_line: int | None = None
+
+
+class GeneratedTestsResponse(BaseModel):
+    """AST-guided, statically syntax-checked unit test candidates (never auto-executed)."""
+
+    file_id: str
+    path: str
+    language: str
+    symbol_name: str | None
+    framework: str
+    suggested_test_path: str
+    summary: str
+    detected_branches: list[TestBranchPointSchema]
+    mock_targets: list[str]
+    test_cases: list[GeneratedTestCaseSchema]
+    test_code: str
+    syntax_valid: bool
+    syntax_warning: str | None = None
+    execution_notice: str
+
+
 class BugInvestigationRequest(BaseModel):
     """Input payload containing an error message or stack trace to investigate."""
 

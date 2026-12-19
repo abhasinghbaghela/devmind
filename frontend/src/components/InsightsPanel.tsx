@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
 import {
+  generateRepositoryFileTests,
   getCoverageInsights,
   investigateRepositoryBug,
   reviewRepositoryFile,
@@ -11,6 +12,7 @@ import type {
   CodeFileSummary,
   CodeReviewResponse,
   CoverageInsightsResponse,
+  GeneratedTestsResponse,
 } from '../api/devmind'
 
 interface InsightsPanelProps {
@@ -44,12 +46,24 @@ export function InsightsPanel({
   const [reviewError, setReviewError] = useState<string | null>(null)
   const [reviewResult, setReviewResult] = useState<CodeReviewResponse | null>(null)
 
+  const [testFileId, setTestFileId] = useState<string>('')
+  const [testSymbolId, setTestSymbolId] = useState<string>('')
+  const [testFocus, setTestFocus] = useState('')
+  const [generatingTests, setGeneratingTests] = useState(false)
+  const [testGenError, setTestGenError] = useState<string | null>(null)
+  const [testGenResult, setTestGenResult] = useState<GeneratedTestsResponse | null>(null)
+  const [editableTestCode, setEditableTestCode] = useState('')
+  const [copiedTests, setCopiedTests] = useState(false)
+
   const [errorText, setErrorText] = useState('')
   const [investigating, setInvestigating] = useState(false)
   const [bugError, setBugError] = useState<string | null>(null)
   const [bugResult, setBugResult] = useState<BugInvestigationResponse | null>(null)
 
   const effectiveReviewFileId = reviewFileId || selectedFile?.id || files[0]?.id || ''
+  const effectiveTestFileId = testFileId || selectedFile?.id || files[0]?.id || ''
+  const availableSymbols =
+    selectedFile && selectedFile.id === effectiveTestFileId ? selectedFile.symbols : []
 
   async function refreshCoverage() {
     setLoadingCoverage(true)
@@ -115,6 +129,53 @@ export function InsightsPanel({
   async function handleReviewSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     await runReviewForFile(effectiveReviewFileId)
+  }
+
+  async function runTestGenForFile(targetFileId: string, symbolId?: string) {
+    if (!targetFileId) return
+    setTestFileId(targetFileId)
+    setGeneratingTests(true)
+    setTestGenError(null)
+    setCopiedTests(false)
+    try {
+      const result = await generateRepositoryFileTests(token, repoId, targetFileId, {
+        symbolId: symbolId || undefined,
+        focus: testFocus,
+      })
+      setTestGenResult(result)
+      setEditableTestCode(result.test_code)
+    } catch (err) {
+      setTestGenError(err instanceof Error ? err.message : 'Unit test generation failed')
+    } finally {
+      setGeneratingTests(false)
+    }
+  }
+
+  async function handleTestGenSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    await runTestGenForFile(effectiveTestFileId, testSymbolId)
+  }
+
+  async function handleCopyGeneratedTests() {
+    if (!editableTestCode.trim() || !navigator.clipboard?.writeText) return
+    await navigator.clipboard.writeText(editableTestCode)
+    setCopiedTests(true)
+    window.setTimeout(() => setCopiedTests(false), 1800)
+  }
+
+  function handleDownloadGeneratedTests() {
+    if (!testGenResult || !editableTestCode.trim()) return
+    const segments = testGenResult.suggested_test_path.split('/')
+    const filename = segments[segments.length - 1] || 'test_generated.py'
+    const blob = new Blob([editableTestCode], { type: 'text/plain;charset=utf-8' })
+    const url = URL.createObjectURL(blob)
+    const link = document.createElement('a')
+    link.href = url
+    link.download = filename
+    document.body.appendChild(link)
+    link.click()
+    link.remove()
+    URL.revokeObjectURL(url)
   }
 
   async function handleBugSubmit(event: FormEvent<HTMLFormElement>) {
@@ -227,6 +288,14 @@ export function InsightsPanel({
                           className="rounded border border-indigo-500/40 bg-indigo-500/10 px-2.5 py-1 text-[11px] text-indigo-300 hover:bg-indigo-500/20 disabled:opacity-50 cursor-pointer"
                         >
                           Review File
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void runTestGenForFile(item.file_id)}
+                          disabled={generatingTests}
+                          className="rounded border border-emerald-500/40 bg-emerald-500/10 px-2.5 py-1 text-[11px] text-emerald-300 hover:bg-emerald-500/20 disabled:opacity-50 cursor-pointer"
+                        >
+                          Generate Tests
                         </button>
                       </div>
                     </div>
@@ -345,6 +414,204 @@ export function InsightsPanel({
                 })}
               </div>
             )}
+          </div>
+        )}
+      </section>
+
+      {/* AST-Guided Unit Test Candidate Generator (Safe Mode) */}
+      <section className="rounded-xl border border-slate-800 bg-slate-900 p-5 space-y-4">
+        <div>
+          <h3 className="text-sm font-semibold text-white">
+            AST-Guided Unit Test Generator (Safe Mode)
+          </h3>
+          <p className="text-xs text-slate-400">
+            Analyze AST decision branches and dependencies to draft editable pytest/vitest candidates without auto-executing AI code
+          </p>
+        </div>
+
+        <form onSubmit={(e) => void handleTestGenSubmit(e)} className="flex flex-col gap-2 sm:flex-row">
+          <select
+            aria-label="File for test generation"
+            value={effectiveTestFileId}
+            onChange={(e) => {
+              setTestFileId(e.target.value)
+              setTestSymbolId('')
+            }}
+            className="flex-1 rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 font-mono text-xs text-white focus:border-indigo-500 focus:outline-none"
+          >
+            {files.map((f) => (
+              <option key={f.id} value={f.id}>
+                {f.path}
+              </option>
+            ))}
+          </select>
+          {availableSymbols.length > 0 && (
+            <select
+              aria-label="Symbol scope for test generation"
+              value={testSymbolId}
+              onChange={(e) => setTestSymbolId(e.target.value)}
+              className="sm:w-48 rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 font-mono text-xs text-white focus:border-indigo-500 focus:outline-none"
+            >
+              <option value="">Whole file</option>
+              {availableSymbols
+                .filter((s) => s.symbol_type !== 'module')
+                .map((sym) => (
+                  <option key={sym.id} value={sym.id}>
+                    {sym.symbol_type}: {sym.name}
+                  </option>
+                ))}
+            </select>
+          )}
+          <input
+            type="text"
+            value={testFocus}
+            onChange={(e) => setTestFocus(e.target.value)}
+            placeholder="Optional focus (e.g. boundary inputs)"
+            className="sm:w-56 rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white placeholder:text-slate-500 focus:border-indigo-500 focus:outline-none"
+          />
+          <button
+            type="submit"
+            disabled={generatingTests || !effectiveTestFileId}
+            className="rounded-lg bg-emerald-600 px-4 py-2 text-xs font-medium text-white hover:bg-emerald-500 disabled:opacity-50 cursor-pointer"
+          >
+            {generatingTests ? 'Generating Tests...' : 'Generate Unit Tests'}
+          </button>
+        </form>
+
+        {testGenError && (
+          <p className="rounded-lg bg-rose-500/10 px-3 py-2 text-xs text-rose-400">
+            {testGenError}
+          </p>
+        )}
+
+        {testGenResult && (
+          <div className="space-y-4 border-t border-slate-800 pt-4">
+            <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-200">
+              {testGenResult.execution_notice}
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-2 text-xs">
+                <span className="rounded bg-indigo-500/20 px-2 py-0.5 font-semibold uppercase text-indigo-200">
+                  {testGenResult.framework}
+                </span>
+                <span className="font-mono text-slate-200">
+                  {testGenResult.suggested_test_path}
+                </span>
+                <span
+                  className={`rounded border px-2 py-0.5 text-[11px] font-medium ${
+                    testGenResult.syntax_valid
+                      ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300'
+                      : 'border-rose-500/30 bg-rose-500/10 text-rose-300'
+                  }`}
+                >
+                  {testGenResult.syntax_valid ? 'Syntax Verified' : 'Syntax Warning'}
+                </span>
+              </div>
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={() => void handleCopyGeneratedTests()}
+                  className="rounded border border-slate-700 px-2.5 py-1 text-xs text-slate-200 hover:bg-slate-800 cursor-pointer"
+                >
+                  {copiedTests ? 'Copied!' : 'Copy Test Code'}
+                </button>
+                <button
+                  type="button"
+                  onClick={handleDownloadGeneratedTests}
+                  className="rounded border border-slate-700 px-2.5 py-1 text-xs text-slate-200 hover:bg-slate-800 cursor-pointer"
+                >
+                  Download Test File
+                </button>
+              </div>
+            </div>
+
+            {testGenResult.syntax_warning && (
+              <p className="text-xs text-rose-300">{testGenResult.syntax_warning}</p>
+            )}
+
+            <p className="text-xs text-slate-300">{testGenResult.summary}</p>
+
+            <div className="grid gap-3 md:grid-cols-2">
+              <div className="rounded-lg border border-slate-800 bg-slate-950 p-3 space-y-1.5">
+                <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">
+                  Detected AST Branches ({testGenResult.detected_branches.length})
+                </div>
+                {testGenResult.detected_branches.length === 0 ? (
+                  <p className="text-xs text-slate-500">No conditional branches detected.</p>
+                ) : (
+                  <ul className="max-h-36 space-y-1 overflow-y-auto font-mono text-[11px] text-slate-300">
+                    {testGenResult.detected_branches.map((branch, idx) => (
+                      <li key={`${branch.line_number}-${idx}`}>
+                        <span className="text-indigo-300">L{branch.line_number}</span>{' '}
+                        ({branch.branch_type}): {branch.condition}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+
+              <div className="rounded-lg border border-slate-800 bg-slate-950 p-3 space-y-1.5">
+                <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">
+                  Recommended Mock Targets ({testGenResult.mock_targets.length})
+                </div>
+                {testGenResult.mock_targets.length === 0 ? (
+                  <p className="text-xs text-slate-500">No external module mocks required.</p>
+                ) : (
+                  <div className="flex flex-wrap gap-1.5">
+                    {testGenResult.mock_targets.map((target) => (
+                      <span
+                        key={target}
+                        className="rounded border border-slate-700 bg-slate-900 px-2 py-0.5 font-mono text-[11px] text-cyan-300"
+                      >
+                        {target}
+                      </span>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {testGenResult.test_cases.length > 0 && (
+              <div className="space-y-1.5">
+                <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">
+                  Planned Test Cases ({testGenResult.test_cases.length})
+                </div>
+                <div className="grid gap-2 md:grid-cols-2">
+                  {testGenResult.test_cases.map((tc, idx) => (
+                    <div
+                      key={`${tc.name}-${idx}`}
+                      className="rounded-lg border border-slate-800 bg-slate-950 p-2.5 text-xs space-y-1"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-mono font-semibold text-white">{tc.name}</span>
+                        <span className="rounded bg-slate-800 px-1.5 py-0.5 text-[10px] uppercase text-indigo-300">
+                          {tc.category}
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-slate-400">{tc.description}</p>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            <div className="space-y-1.5">
+              <label
+                htmlFor="editable-generated-tests"
+                className="block text-[11px] font-semibold uppercase tracking-wide text-slate-400"
+              >
+                Editable Test Candidate Code
+              </label>
+              <textarea
+                id="editable-generated-tests"
+                rows={12}
+                value={editableTestCode}
+                onChange={(e) => setEditableTestCode(e.target.value)}
+                spellCheck={false}
+                className="w-full rounded-lg border border-slate-700 bg-slate-950 p-3 font-mono text-xs text-emerald-200 focus:border-emerald-500 focus:outline-none"
+              />
+            </div>
           </div>
         )}
       </section>

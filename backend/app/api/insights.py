@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 from app.api.deps import get_current_user, get_db
 from app.api.repositories import get_owned_repository
 from app.core.rate_limit import rate_limit
+from app.models.code_call_edge import CodeCallEdge
 from app.models.code_file import CodeFile
 from app.models.code_symbol import CodeSymbol
 from app.models.file_dependency import FileDependency
@@ -20,6 +21,9 @@ from app.schemas.insights import (
     CodeReviewResponse,
     CoverageInsightsResponse,
     CoveredFileItem,
+    GeneratedTestCaseSchema,
+    GeneratedTestsResponse,
+    GenerateTestsRequest,
     ImpactedFileItem,
     PRAnalysisResponse,
     PRChangedFileItem,
@@ -32,6 +36,7 @@ from app.schemas.insights import (
     ReviewFindingItem,
     RiskyModificationItemSchema,
     SuspectLocationItem,
+    TestBranchPointSchema,
     UntestedHotspotItem,
 )
 from app.services.blast_radius_service import (
@@ -57,6 +62,7 @@ from app.services.pr_risk_service import (
     compute_pr_risk_report,
 )
 from app.services.review_service import review_code_file
+from app.services.test_gen_service import generate_unit_test_candidates
 
 router = APIRouter(prefix="/api/repositories/{repo_id}", tags=["insights"])
 
@@ -310,6 +316,139 @@ def review_repository_file(
             )
             for finding in verified.findings
         ],
+    )
+
+
+@router.post(
+    "/files/{file_id}/generate-tests",
+    response_model=GeneratedTestsResponse,
+    dependencies=[Depends(rate_limit("ai:generate_tests", max_requests=15, window_seconds=60, per_user=True))],
+)
+def generate_tests_for_file(
+    repo_id: uuid.UUID,
+    file_id: uuid.UUID,
+    payload: GenerateTestsRequest | None = Body(default=None),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> GeneratedTestsResponse:
+    """Generate editable, statically syntax-checked unit test candidates (safe mode, no execution)."""
+    repo = get_owned_repository(repo_id, current_user, db)
+    if repo.status != "ready":
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Repository must be analyzed before generating unit tests",
+        )
+
+    code_file = db.scalar(
+        select(CodeFile).where(CodeFile.id == file_id, CodeFile.repo_id == repo.id)
+    )
+    if code_file is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="File not found",
+        )
+
+    request_data = payload or GenerateTestsRequest()
+    target_symbol: tuple[str, int, int] | None = None
+    if request_data.symbol_id is not None:
+        symbol = db.scalar(
+            select(CodeSymbol).where(
+                CodeSymbol.id == request_data.symbol_id,
+                CodeSymbol.file_id == code_file.id,
+            )
+        )
+        if symbol is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Symbol not found",
+            )
+        target_symbol = (symbol.name, symbol.start_line, symbol.end_line)
+
+    symbols = [
+        (sym.name, sym.symbol_type, sym.start_line, sym.end_line)
+        for sym in db.scalars(
+            select(CodeSymbol)
+            .where(CodeSymbol.file_id == code_file.id)
+            .order_by(CodeSymbol.start_line.asc())
+        ).all()
+    ]
+    callee_paths = sorted(
+        db.scalars(
+            select(CodeFile.path)
+            .join(FileDependency, FileDependency.target_file_id == CodeFile.id)
+            .where(
+                FileDependency.repo_id == repo.id,
+                FileDependency.source_file_id == code_file.id,
+            )
+        ).all()
+    )
+    call_edge_rows = db.execute(
+        select(
+            CodeCallEdge.caller_name,
+            CodeFile.path,
+            CodeCallEdge.callee_name,
+            CodeCallEdge.line_number,
+        )
+        .join(CodeFile, CodeCallEdge.target_file_id == CodeFile.id)
+        .where(
+            CodeCallEdge.repo_id == repo.id,
+            CodeCallEdge.source_file_id == code_file.id,
+        )
+        .order_by(CodeCallEdge.line_number.asc())
+        .limit(30)
+    ).all()
+
+    try:
+        generated = generate_unit_test_candidates(
+            file_path=code_file.path,
+            language=code_file.language,
+            loc=code_file.loc,
+            content=code_file.content,
+            symbols=symbols,
+            callees=callee_paths,
+            call_edges=[(r[0], r[1], r[2], r[3]) for r in call_edge_rows],
+            target_symbol=target_symbol,
+            focus=request_data.focus,
+        )
+    except LLMError as exc:
+        raise HTTPException(
+            status_code=exc.status_code,
+            detail=str(exc),
+        ) from exc
+
+    return GeneratedTestsResponse(
+        file_id=str(code_file.id),
+        path=code_file.path,
+        language=code_file.language,
+        symbol_name=target_symbol[0] if target_symbol else None,
+        framework=generated.framework,
+        suggested_test_path=generated.suggested_test_path,
+        summary=generated.summary,
+        detected_branches=[
+            TestBranchPointSchema(
+                line_number=b.line_number,
+                branch_type=b.branch_type,
+                condition=b.condition,
+            )
+            for b in generated.detected_branches
+        ],
+        mock_targets=generated.mock_targets,
+        test_cases=[
+            GeneratedTestCaseSchema(
+                name=tc.name,
+                category=tc.category,
+                description=tc.description,
+                covered_branch_line=tc.covered_branch_line,
+            )
+            for tc in generated.test_cases
+        ],
+        test_code=generated.test_code,
+        syntax_valid=generated.syntax_valid,
+        syntax_warning=generated.syntax_warning,
+        execution_notice=(
+            "Safe mode: Review and edit generated tests below, then copy or download to run locally. "
+            "AI-generated code is never auto-executed on the server."
+        ),
     )
 
 

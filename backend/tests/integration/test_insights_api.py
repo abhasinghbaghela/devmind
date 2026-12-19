@@ -15,6 +15,7 @@ from app.services.github_pr_service import (
 )
 from app.services.llm_service import LLMError
 from app.services.review_service import LLMCodeReviewOutput, LLMReviewFinding
+from app.services.test_gen_service import LLMGeneratedTestCase, LLMTestGenOutput
 
 
 def _register_and_login(client: TestClient, email: str) -> dict[str, str]:
@@ -281,6 +282,44 @@ def test_review_file_returns_verified_findings_and_handles_llm_errors(
         headers=owner_headers,
     )
     assert err_res.status_code == 502
+
+    # AST-guided unit test candidate generation (safe mode)
+    monkeypatch.setattr(
+        "app.services.test_gen_service.generate_structured_json",
+        lambda system_prompt, user_prompt, response_schema: LLMTestGenOutput(
+            summary="Covers valid and invalid token checks.",
+            framework="pytest",
+            test_cases=[
+                LLMGeneratedTestCase(
+                    name="test_check_valid",
+                    category="normal",
+                    description="Accepts valid token.",
+                    covered_branch_line=2,
+                )
+            ],
+            mock_targets=[],
+            test_code="def test_check_valid():\n    assert True\n",
+        ),
+    )
+    tg_res = client.post(
+        f"/api/repositories/{repo_id}/files/{file_id}/generate-tests",
+        json={"focus": "token validation"},
+        headers=owner_headers,
+    )
+    assert tg_res.status_code == 200
+    tg_body = tg_res.json()
+    assert tg_body["framework"] == "pytest"
+    assert tg_body["syntax_valid"] is True
+    assert tg_body["suggested_test_path"] == "tests/unit/test_auth.py"
+    assert len(tg_body["detected_branches"]) == 1
+    assert "never auto-executed" in tg_body["execution_notice"].lower()
+    assert (
+        client.post(
+            f"/api/repositories/{repo_id}/files/{file_id}/generate-tests",
+            headers=other_headers,
+        ).status_code
+        == 404
+    )
 
 
 def test_investigate_bug_parses_traceback_verifies_locations_and_checks_ownership(

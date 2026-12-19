@@ -442,6 +442,36 @@ export interface OnboardingWalkthroughResponse {
   citations: OnboardingCitation[]
 }
 
+export interface TestBranchPointItem {
+  line_number: number
+  branch_type: string
+  condition: string
+}
+
+export interface GeneratedTestCaseItem {
+  name: string
+  category: 'normal' | 'boundary' | 'edge' | 'error' | string
+  description: string
+  covered_branch_line: number | null
+}
+
+export interface GeneratedTestsResponse {
+  file_id: string
+  path: string
+  language: string
+  symbol_name: string | null
+  framework: string
+  suggested_test_path: string
+  summary: string
+  detected_branches: TestBranchPointItem[]
+  mock_targets: string[]
+  test_cases: GeneratedTestCaseItem[]
+  test_code: string
+  syntax_valid: boolean
+  syntax_warning: string | null
+  execution_notice: string
+}
+
 async function extractErrorMessage(response: Response): Promise<string> {
   try {
     const body = (await response.json()) as {
@@ -878,6 +908,26 @@ export function generateOnboardingWalkthrough(
   return requestJson<OnboardingWalkthroughResponse>(
     `/api/repositories/${repoId}/onboarding/guide`,
     { method: 'POST' },
+    token,
+  )
+}
+
+export function generateRepositoryFileTests(
+  token: string,
+  repoId: string,
+  fileId: string,
+  options?: { symbolId?: string; focus?: string },
+): Promise<GeneratedTestsResponse> {
+  const payload: Record<string, string> = {}
+  if (options?.symbolId) payload.symbol_id = options.symbolId
+  if (options?.focus?.trim()) payload.focus = options.focus.trim()
+
+  return requestJson<GeneratedTestsResponse>(
+    `/api/repositories/${repoId}/files/${fileId}/generate-tests`,
+    {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    },
     token,
   )
 }
