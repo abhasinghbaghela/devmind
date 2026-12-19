@@ -111,6 +111,27 @@ def test_architecture_graph_cycles_hotspots_and_summary_cache(
     assert s3.json()["architecture_summary"] == "Architecture overview #2"
     assert llm_calls == 2
 
+    # Interactive graph endpoint returns depths, cycle flags, symbols, and resolved call edges
+    graph_res = client.get(f"/api/repositories/{repo_id}/graph", headers=headers)
+    assert graph_res.status_code == 200
+    graph = graph_res.json()
+    assert graph["total_files"] == 3
+    assert graph["total_import_edges"] == 3
+    assert graph["total_call_edges"] >= 2
+
+    nodes_by_path = {n["path"]: n for n in graph["nodes"]}
+    assert nodes_by_path["app/main.py"]["depth"] == 0
+    assert nodes_by_path["app/main.py"]["in_cycle"] is False
+    assert nodes_by_path["app/a.py"]["in_cycle"] is True
+    assert nodes_by_path["app/a.py"]["symbols"][0]["name"] == "fn_a"
+
+    call_pairs = {
+        (c["source_path"], c["caller_name"], c["target_path"], c["callee_name"])
+        for c in graph["call_edges"]
+    }
+    assert ("app/main.py", "run", "app/a.py", "fn_a") in call_pairs
+    assert ("app/a.py", "fn_a", "app/b.py", "fn_b") in call_pairs
+
 
 def test_architecture_enforces_ownership(
     client: TestClient,
@@ -138,3 +159,4 @@ def test_architecture_enforces_ownership(
 
     assert client.get(f"/api/repositories/{repo_id}/architecture", headers=bob).status_code == 404
     assert client.post(f"/api/repositories/{repo_id}/architecture/summary", headers=bob).status_code == 404
+    assert client.get(f"/api/repositories/{repo_id}/graph", headers=bob).status_code == 404

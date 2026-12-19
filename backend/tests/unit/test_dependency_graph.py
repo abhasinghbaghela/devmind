@@ -6,7 +6,9 @@ from app.services.dependency_graph import (
     DependencyEdge,
     build_dependency_analysis,
     build_mermaid_diagram,
+    compute_dependency_depths,
     count_branch_nodes,
+    resolve_call_edges,
 )
 
 
@@ -111,3 +113,28 @@ def test_build_dependency_analysis_reuses_single_parse_per_file(
     assert parse_calls == 2  # Zero extra parses when reusing precomputed analyses
     assert edges_direct == edges_reused
     assert metrics_direct == metrics_reused
+
+
+def test_resolve_call_edges_and_dependency_depths() -> None:
+    """Resolves cross-file function calls and computes shortest BFS import depths."""
+    files = [
+        ("app/main.py", "python", 4, "from app.auth import login\ndef run():\n    return login()\n"),
+        ("app/auth.py", "python", 4, "from app.crypto import verify\ndef login():\n    return verify()\n"),
+        ("app/crypto.py", "python", 2, "def verify():\n    return True\n"),
+    ]
+    analyses = {p: analyze_source_file(c, lang) for p, lang, _l, c in files}
+    edges, _metrics, _cycles = build_dependency_analysis(files, precomputed_analyses=analyses)
+
+    adjacency = {
+        "app/main.py": ["app/auth.py"],
+        "app/auth.py": ["app/crypto.py"],
+        "app/crypto.py": [],
+    }
+    depths = compute_dependency_depths(list(adjacency.keys()), adjacency)
+    assert depths == {"app/main.py": 0, "app/auth.py": 1, "app/crypto.py": 2}
+
+    calls = resolve_call_edges(analyses, edges)
+    assert {(c.source_file_path, c.caller_name, c.target_file_path, c.callee_name) for c in calls} == {
+        ("app/main.py", "run", "app/auth.py", "login"),
+        ("app/auth.py", "login", "app/crypto.py", "verify"),
+    }

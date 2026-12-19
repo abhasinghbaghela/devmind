@@ -6,6 +6,7 @@ from datetime import datetime, timezone
 from sqlalchemy import delete
 from sqlalchemy.orm import Session
 
+from app.models.code_call_edge import CodeCallEdge
 from app.models.code_chunk import CodeChunk
 from app.models.code_file import CodeFile
 from app.models.code_symbol import CodeSymbol
@@ -13,7 +14,7 @@ from app.models.file_dependency import FileDependency
 from app.models.repository import Repository
 from app.services.ast_parser import ParsedFileAnalysis, analyze_source_file
 from app.services.chunker import CodeChunkData, chunk_source_file
-from app.services.dependency_graph import build_dependency_analysis
+from app.services.dependency_graph import build_dependency_analysis, resolve_call_edges
 from app.services.embedding_service import EmbeddingError, embed_texts
 from app.services.git_service import GitCloneError, clone_and_scan_repository
 
@@ -56,6 +57,7 @@ def analyze_repository(
     file_rows: list[CodeFile] = []
     file_id_by_path: dict[str, uuid.UUID] = {}
     symbol_rows: list[CodeSymbol] = []
+    symbol_id_by_key: dict[tuple[str, str, int], uuid.UUID] = {}
     pending_chunks: list[tuple[uuid.UUID, CodeChunkData]] = []
 
     analyses_by_path: dict[str, ParsedFileAnalysis] = {
@@ -66,6 +68,7 @@ def analyze_repository(
         [(item.path, item.language, item.loc, item.content) for item in snapshot.files],
         precomputed_analyses=analyses_by_path,
     )
+    resolved_calls = resolve_call_edges(analyses_by_path, edges)
 
     for item in snapshot.files:
         file_id = uuid.uuid4()
@@ -88,8 +91,11 @@ def analyze_repository(
 
         parsed_symbols = analyses_by_path[item.path].symbols
         for sym in parsed_symbols:
+            sym_id = uuid.uuid4()
+            symbol_id_by_key[(item.path, sym.name, sym.start_line)] = sym_id
             symbol_rows.append(
                 CodeSymbol(
+                    id=sym_id,
                     file_id=file_id,
                     repo_id=repo.id,
                     name=sym.name,
@@ -150,8 +156,31 @@ def analyze_repository(
         )
         for edge in edges
     ]
+    call_edge_rows = [
+        CodeCallEdge(
+            repo_id=repo.id,
+            source_file_id=file_id_by_path[call.source_file_path],
+            caller_symbol_id=(
+                symbol_id_by_key.get(
+                    (call.source_file_path, call.caller_name, call.caller_start_line)
+                )
+                if call.caller_start_line is not None
+                else None
+            ),
+            caller_name=call.caller_name,
+            target_file_id=file_id_by_path[call.target_file_path],
+            callee_symbol_id=symbol_id_by_key[
+                (call.target_file_path, call.callee_name, call.callee_start_line)
+            ],
+            callee_name=call.callee_name,
+            line_number=call.line_number,
+        )
+        for call in resolved_calls
+        if (call.target_file_path, call.callee_name, call.callee_start_line)
+        in symbol_id_by_key
+    ]
 
-    # Clear previous snapshot files (CASCADE removes symbols, chunks, and dependencies)
+    # Clear previous snapshot files (CASCADE removes symbols, chunks, dependencies, call edges)
     db.execute(delete(CodeFile).where(CodeFile.repo_id == repo.id))
     db.flush()
 
@@ -160,10 +189,13 @@ def analyze_repository(
         db.flush()
     if symbol_rows:
         db.add_all(symbol_rows)
+        db.flush()
     if chunk_rows:
         db.add_all(chunk_rows)
     if dependency_rows:
         db.add_all(dependency_rows)
+    if call_edge_rows:
+        db.add_all(call_edge_rows)
 
     repo.status = "ready"
     repo.default_branch = snapshot.branch

@@ -30,6 +30,12 @@ function sseResponse(frames: string[]) {
   }
 }
 
+class MockResizeObserver {
+  observe() {}
+  unobserve() {}
+  disconnect() {}
+}
+
 describe('DevMind App', () => {
   afterEach(() => {
     cleanup()
@@ -102,6 +108,7 @@ describe('DevMind App', () => {
       throw new Error(`Unexpected fetch URL: ${url}`)
     })
 
+    vi.stubGlobal('ResizeObserver', MockResizeObserver)
     vi.stubGlobal('fetch', fetchMock)
 
     render(<App />)
@@ -297,6 +304,42 @@ describe('DevMind App', () => {
           architecture_summary: '## Purpose\nMicrograd scalar autograd engine.',
         })
       }
+      if (url.includes('/api/repositories/repo-1/graph')) {
+        return jsonResponse({
+          repo_id: 'repo-1',
+          repo_name: 'karpathy/micrograd',
+          total_files: 1,
+          total_import_edges: 0,
+          total_call_edges: 0,
+          max_depth: 0,
+          cycles: [],
+          nodes: [
+            {
+              file_id: 'file-1',
+              path: 'micrograd/engine.py',
+              language: 'python',
+              loc: 2,
+              branch_count: 0,
+              in_degree: 0,
+              out_degree: 0,
+              depth: 0,
+              hotspot_score: 0.2,
+              in_cycle: false,
+              symbols: [
+                {
+                  id: 'sym-1',
+                  name: 'greet',
+                  symbol_type: 'function',
+                  start_line: 1,
+                  end_line: 2,
+                },
+              ],
+            },
+          ],
+          import_edges: [],
+          call_edges: [],
+        })
+      }
       if (url.endsWith('/api/repositories/repo-1/coverage-insights')) {
         return jsonResponse({
           repo_id: 'repo-1',
@@ -425,6 +468,7 @@ describe('DevMind App', () => {
       throw new Error(`Unexpected fetch URL: ${url}`)
     })
 
+    vi.stubGlobal('ResizeObserver', MockResizeObserver)
     vi.stubGlobal('fetch', fetchMock)
 
     render(<App />)
@@ -474,6 +518,11 @@ describe('DevMind App', () => {
     await waitFor(() => {
       expect(screen.getByText('Score 0.2')).toBeInTheDocument()
     })
+    expect(screen.getByLabelText('Graph Node Inspector')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Show Modification Impact' })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Mermaid Diagram' }))
+    expect(screen.getByRole('button', { name: 'Copy Mermaid' })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Interactive Graph' }))
 
     fireEvent.click(screen.getByRole('button', { name: 'Generate AI Overview' }))
 

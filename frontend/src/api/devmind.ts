@@ -154,6 +154,54 @@ export interface ArchitectureSummaryResponse {
   architecture_summary: string
 }
 
+export interface GraphSymbolSummary {
+  id: string
+  name: string
+  symbol_type: string
+  start_line: number
+  end_line: number
+}
+
+export interface InteractiveGraphNode {
+  file_id: string
+  path: string
+  language: string
+  loc: number
+  branch_count: number
+  in_degree: number
+  out_degree: number
+  depth: number
+  hotspot_score: number
+  in_cycle: boolean
+  symbols: GraphSymbolSummary[]
+}
+
+export interface SymbolCallEdgeItem {
+  id: string
+  source_file_id: string
+  source_path: string
+  caller_symbol_id: string | null
+  caller_name: string
+  target_file_id: string
+  target_path: string
+  callee_symbol_id: string
+  callee_name: string
+  line_number: number
+}
+
+export interface InteractiveGraphResponse {
+  repo_id: string
+  repo_name: string
+  total_files: number
+  total_import_edges: number
+  total_call_edges: number
+  max_depth: number
+  cycles: string[][]
+  nodes: InteractiveGraphNode[]
+  import_edges: ArchitectureEdge[]
+  call_edges: SymbolCallEdgeItem[]
+}
+
 export interface CoveredFileItem {
   file_id: string
   path: string
@@ -599,6 +647,26 @@ export function generateArchitectureSummary(
   return requestJson<ArchitectureSummaryResponse>(
     `/api/repositories/${repoId}/architecture/summary${query}`,
     { method: 'POST' },
+    token,
+  )
+}
+
+export function getInteractiveGraph(
+  token: string,
+  repoId: string,
+  options?: { search?: string; maxNodes?: number },
+): Promise<InteractiveGraphResponse> {
+  const params = new URLSearchParams()
+  if (options?.search?.trim()) {
+    params.set('search', options.search.trim())
+  }
+  if (options?.maxNodes !== undefined) {
+    params.set('max_nodes', String(options.maxNodes))
+  }
+  const query = params.toString()
+  return requestJson<InteractiveGraphResponse>(
+    `/api/repositories/${repoId}/graph${query ? `?${query}` : ''}`,
+    { method: 'GET' },
     token,
   )
 }

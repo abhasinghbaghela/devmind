@@ -4,9 +4,11 @@ import Markdown from 'react-markdown'
 import rehypeSanitize from 'rehype-sanitize'
 import {
   generateArchitectureSummary,
+  getInteractiveGraph,
   getRepositoryArchitecture,
 } from '../api/devmind'
-import type { ArchitectureResponse } from '../api/devmind'
+import type { ArchitectureResponse, InteractiveGraphResponse } from '../api/devmind'
+import { InteractiveGraphView } from './InteractiveGraphView'
 import { sanitizeMermaidSvg } from '../utils/sanitize'
 
 interface ArchitecturePanelProps {
@@ -29,9 +31,11 @@ export function ArchitecturePanel({
   onAskAboutFile,
 }: ArchitecturePanelProps) {
   const [data, setData] = useState<ArchitectureResponse | null>(null)
+  const [graphData, setGraphData] = useState<InteractiveGraphResponse | null>(null)
   const [loading, setLoading] = useState(true)
   const [generatingSummary, setGeneratingSummary] = useState(false)
   const [svgMarkup, setSvgMarkup] = useState<string | null>(null)
+  const [diagramTab, setDiagramTab] = useState<'interactive' | 'mermaid'>('interactive')
   const [showMermaidCode, setShowMermaidCode] = useState(false)
   const [copiedDiagram, setCopiedDiagram] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -41,9 +45,13 @@ export function ArchitecturePanel({
 
     async function loadArchitecture() {
       try {
-        const result = await getRepositoryArchitecture(token, repoId)
+        const [archResult, interactiveResult] = await Promise.all([
+          getRepositoryArchitecture(token, repoId),
+          getInteractiveGraph(token, repoId).catch(() => null),
+        ])
         if (!cancelled) {
-          setData(result)
+          setData(archResult)
+          setGraphData(interactiveResult)
         }
       } catch (err) {
         if (!cancelled) {
@@ -270,40 +278,88 @@ export function ArchitecturePanel({
         </div>
       </section>
 
-      {/* Dependency Diagram */}
+      {/* Interactive Codebase & Call Graph Explorer + Mermaid Fallback */}
       <section className="rounded-xl border border-slate-800 bg-slate-900 p-5">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-3">
-          <h3 className="text-sm font-semibold text-white">
-            Module Dependency Diagram
-          </h3>
-          <div className="flex gap-2">
-            <button
-              type="button"
-              onClick={() => setShowMermaidCode((prev) => !prev)}
-              className="rounded-lg border border-slate-700 px-3 py-1 text-xs text-slate-300 hover:bg-slate-800 cursor-pointer"
-            >
-              {showMermaidCode ? 'View Diagram' : 'View Mermaid Code'}
-            </button>
-            <button
-              type="button"
-              onClick={() => void handleCopyMermaid()}
-              className="rounded-lg border border-slate-700 px-3 py-1 text-xs text-slate-300 hover:bg-slate-800 cursor-pointer"
-            >
-              {copiedDiagram ? 'Copied!' : 'Copy Mermaid'}
-            </button>
+          <div>
+            <h3 className="text-sm font-semibold text-white">
+              Interactive Codebase &amp; Call Graph Explorer
+            </h3>
+            <p className="text-[11px] text-slate-400">
+              Explore file imports, resolved cross-file symbol calls, dependency depth, and modification blast radius
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            {graphData && (
+              <div className="flex rounded-lg border border-slate-700 bg-slate-950 p-0.5 text-xs">
+                <button
+                  type="button"
+                  onClick={() => setDiagramTab('interactive')}
+                  className={`rounded-md px-2.5 py-1 transition cursor-pointer ${
+                    diagramTab === 'interactive'
+                      ? 'bg-indigo-600 font-medium text-white'
+                      : 'text-slate-300 hover:text-white'
+                  }`}
+                >
+                  Interactive Graph
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setDiagramTab('mermaid')}
+                  className={`rounded-md px-2.5 py-1 transition cursor-pointer ${
+                    diagramTab === 'mermaid'
+                      ? 'bg-indigo-600 font-medium text-white'
+                      : 'text-slate-300 hover:text-white'
+                  }`}
+                >
+                  Mermaid Diagram
+                </button>
+              </div>
+            )}
+
+            {(diagramTab === 'mermaid' || !graphData) && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => setShowMermaidCode((prev) => !prev)}
+                  className="rounded-lg border border-slate-700 px-3 py-1 text-xs text-slate-300 hover:bg-slate-800 cursor-pointer"
+                >
+                  {showMermaidCode ? 'View Diagram' : 'View Mermaid Code'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleCopyMermaid()}
+                  className="rounded-lg border border-slate-700 px-3 py-1 text-xs text-slate-300 hover:bg-slate-800 cursor-pointer"
+                >
+                  {copiedDiagram ? 'Copied!' : 'Copy Mermaid'}
+                </button>
+              </>
+            )}
           </div>
         </div>
 
-        <div className="mt-3 overflow-auto rounded-lg bg-slate-950 p-4">
-          {!showMermaidCode && svgMarkup ? (
-            <div
-              className="min-w-[320px]"
-              dangerouslySetInnerHTML={{ __html: svgMarkup }}
+        <div className="mt-4">
+          {diagramTab === 'interactive' && graphData ? (
+            <InteractiveGraphView
+              token={token}
+              repoId={repoId}
+              graph={graphData}
+              onOpenFile={onOpenFile}
+              onAskAboutFile={onAskAboutFile}
             />
           ) : (
-            <pre className="font-mono text-xs text-slate-300 whitespace-pre-wrap">
-              {data.mermaid_diagram}
-            </pre>
+            <div className="overflow-auto rounded-lg bg-slate-950 p-4">
+              {!showMermaidCode && svgMarkup ? (
+                <div
+                  className="min-w-[320px]"
+                  dangerouslySetInnerHTML={{ __html: svgMarkup }}
+                />
+              ) : (
+                <pre className="font-mono text-xs text-slate-300 whitespace-pre-wrap">
+                  {data.mermaid_diagram}
+                </pre>
+              )}
+            </div>
           )}
         </div>
       </section>

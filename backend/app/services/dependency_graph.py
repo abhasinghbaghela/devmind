@@ -1,8 +1,9 @@
 import posixpath
-from collections.abc import Mapping
+from collections import deque
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
-from app.services.ast_parser import ParsedFileAnalysis, analyze_source_file
+from app.services.ast_parser import ParsedFileAnalysis, ParsedSymbol, analyze_source_file
 
 _JS_TS_EXTENSIONS = (".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs")
 
@@ -26,6 +27,19 @@ class FileGraphMetrics:
     out_degree: int
     hotspot_score: float
     reasons: list[str]
+
+
+@dataclass(frozen=True)
+class ResolvedCallEdge:
+    """Resolved internal function, method, or React component call edge."""
+
+    source_file_path: str
+    caller_name: str
+    caller_start_line: int | None
+    target_file_path: str
+    callee_name: str
+    callee_start_line: int
+    line_number: int
 
 
 def count_branch_nodes(content: str, language: str) -> int:
@@ -252,6 +266,139 @@ def build_dependency_analysis(
         )
 
     return edges, metrics_by_path, cycles
+
+
+def compute_dependency_depths(
+    nodes: Sequence[str],
+    adjacency: Mapping[str, Sequence[str]],
+) -> dict[str, int]:
+    """Compute shortest import depth (0 = top-level entry point) via multi-source BFS."""
+    in_degree: dict[str, int] = {node: 0 for node in nodes}
+    for src in nodes:
+        for tgt in adjacency.get(src, []):
+            if tgt in in_degree:
+                in_degree[tgt] += 1
+
+    depths: dict[str, int] = {}
+    queue: deque[str] = deque()
+    for node in sorted(nodes):
+        if in_degree[node] == 0:
+            depths[node] = 0
+            queue.append(node)
+
+    def drain_bfs() -> None:
+        while queue:
+            cur = queue.popleft()
+            next_depth = depths[cur] + 1
+            for nxt in adjacency.get(cur, []):
+                if nxt not in depths:
+                    depths[nxt] = next_depth
+                    queue.append(nxt)
+
+    drain_bfs()
+
+    # Handle isolated circular subgraphs with no in_degree == 0 entry root
+    for node in sorted(nodes):
+        if node not in depths:
+            depths[node] = 0
+            queue.append(node)
+            drain_bfs()
+
+    return depths
+
+
+def resolve_call_edges(
+    analyses_by_path: Mapping[str, ParsedFileAnalysis],
+    dependency_edges: Sequence[DependencyEdge],
+) -> list[ResolvedCallEdge]:
+    """Resolve extracted AST call sites against same-file and directly imported symbols."""
+    symbols_by_file: dict[str, dict[str, list[ParsedSymbol]]] = {}
+    for path, analysis in analyses_by_path.items():
+        by_name: dict[str, list[ParsedSymbol]] = {}
+        for sym in analysis.symbols:
+            by_name.setdefault(sym.name, []).append(sym)
+        symbols_by_file[path] = by_name
+
+    imported_targets: dict[str, list[str]] = {path: [] for path in analyses_by_path}
+    for edge in dependency_edges:
+        if edge.source_path in imported_targets:
+            imported_targets[edge.source_path].append(edge.target_path)
+
+    resolved: list[ResolvedCallEdge] = []
+    seen_keys: set[tuple[str, str, int | None, str, str, int]] = set()
+
+    for source_path, analysis in analyses_by_path.items():
+        local_syms = symbols_by_file.get(source_path, {})
+        imported_paths = imported_targets.get(source_path, [])
+
+        for call in analysis.calls:
+            target_file: str | None = None
+            target_sym: ParsedSymbol | None = None
+
+            # 1. Check local file when call is unqualified or self/cls/this
+            if call.callee_qualifier in {None, "self", "cls", "this"}:
+                candidates = local_syms.get(call.callee_name)
+                if candidates:
+                    target_file = source_path
+                    target_sym = candidates[0]
+
+            # 2. Otherwise search directly imported files (preferring qualifier stem match)
+            if target_sym is None and imported_paths:
+                ordered_imports = list(imported_paths)
+                if call.callee_qualifier:
+                    qual = call.callee_qualifier.rsplit(".", 1)[-1].lower()
+                    ordered_imports.sort(
+                        key=lambda p: (
+                            0
+                            if posixpath.splitext(posixpath.basename(p))[0].lower() == qual
+                            else 1,
+                            p,
+                        )
+                    )
+                for imp_path in ordered_imports:
+                    candidates = symbols_by_file.get(imp_path, {}).get(call.callee_name)
+                    if candidates:
+                        target_file = imp_path
+                        target_sym = candidates[0]
+                        break
+
+            if target_file is None or target_sym is None:
+                continue
+
+            # Skip self-recursive noise inside the same symbol
+            if (
+                target_file == source_path
+                and call.caller_name == target_sym.name
+                and call.caller_start_line == target_sym.start_line
+            ):
+                continue
+
+            caller_label = call.caller_name or "<module>"
+            dedup_key = (
+                source_path,
+                caller_label,
+                call.caller_start_line,
+                target_file,
+                target_sym.name,
+                target_sym.start_line,
+            )
+            if dedup_key in seen_keys:
+                continue
+            seen_keys.add(dedup_key)
+
+            resolved.append(
+                ResolvedCallEdge(
+                    source_file_path=source_path,
+                    caller_name=caller_label,
+                    caller_start_line=call.caller_start_line,
+                    target_file_path=target_file,
+                    callee_name=target_sym.name,
+                    callee_start_line=target_sym.start_line,
+                    line_number=call.line_number,
+                )
+            )
+
+    return resolved
 
 
 def build_mermaid_diagram(

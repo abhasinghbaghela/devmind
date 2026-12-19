@@ -102,3 +102,16 @@ def test_analyze_source_file_parses_once_for_symbols_imports_and_branches(
     assert analysis.imports == ["os", "app.auth"]
     assert analysis.branch_count == 2
     assert analysis.symbols == [ParsedSymbol("run", "function", 4, 7)]
+    assert any(c.caller_name == "run" and c.callee_name == "verify" for c in analysis.calls)
+
+    tsx_src = (
+        "import { ChatPanel } from './ChatPanel'\n"
+        "export function Explorer() {\n"
+        "  helper()\n"
+        "  return <div><ChatPanel /></div>\n"
+        "}\n"
+    )
+    tsx_analysis = analyze_source_file(tsx_src, "tsx")
+    tsx_callees = {(c.caller_name, c.callee_name) for c in tsx_analysis.calls}
+    assert ("Explorer", "helper") in tsx_callees
+    assert ("Explorer", "ChatPanel") in tsx_callees
