@@ -11,6 +11,7 @@ import {
 
 interface AuthFormProps {
   onAuthenticated: (token: string) => void
+  notice?: string | null
 }
 
 const CAPABILITIES = [
@@ -36,7 +37,7 @@ const CAPABILITIES = [
   },
 ]
 
-export function AuthForm({ onAuthenticated }: AuthFormProps) {
+export function AuthForm({ onAuthenticated, notice }: AuthFormProps) {
   const [mode, setMode] = useState<'login' | 'register'>('login')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
@@ -145,6 +146,14 @@ export function AuthForm({ onAuthenticated }: AuthFormProps) {
         </div>
 
         <form onSubmit={(e) => void handleSubmit(e)} className="mt-5 space-y-4">
+          {notice && (
+            <div
+              role="status"
+              className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-200"
+            >
+              {notice}
+            </div>
+          )}
           <div>
             <label htmlFor="auth-email" className="block text-xs font-medium text-zinc-300">
               Email

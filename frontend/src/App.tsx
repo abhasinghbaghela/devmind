@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { fetchCurrentUser, fetchHealth } from './api/devmind'
+import { fetchCurrentUser, fetchHealth, setUnauthorizedHandler } from './api/devmind'
 import type { HealthResponse, Repository, User } from './api/devmind'
 import { AuthForm } from './components/AuthForm'
 import { RepoDashboard } from './components/RepoDashboard'
@@ -48,6 +48,20 @@ function App() {
   const [exploringRepo, setExploringRepo] = useState<Repository | null>(null)
   const [activeTab, setActiveTab] = useState<WorkspaceTab>('explorer')
   const [mobileNavOpen, setMobileNavOpen] = useState(false)
+  const [sessionNotice, setSessionNotice] = useState<string | null>(null)
+
+  useEffect(() => {
+    setUnauthorizedHandler(() => {
+      localStorage.removeItem(TOKEN_STORAGE_KEY)
+      setToken(null)
+      setUser(null)
+      setExploringRepo(null)
+      setActiveTab('explorer')
+      setMobileNavOpen(false)
+      setSessionNotice('Your session expired. Please sign in again.')
+    })
+    return () => setUnauthorizedHandler(null)
+  }, [])
 
   useEffect(() => {
     const controller = new AbortController()
@@ -100,11 +114,13 @@ function App() {
 
   function handleAuthenticated(newToken: string) {
     localStorage.setItem(TOKEN_STORAGE_KEY, newToken)
+    setSessionNotice(null)
     setToken(newToken)
   }
 
   function handleLogout() {
     localStorage.removeItem(TOKEN_STORAGE_KEY)
+    setSessionNotice(null)
     setToken(null)
     setUser(null)
     setExploringRepo(null)
@@ -156,7 +172,7 @@ function App() {
               <p className="text-sm text-zinc-300">Restoring your session...</p>
             </div>
           ) : (
-            <AuthForm onAuthenticated={handleAuthenticated} />
+            <AuthForm onAuthenticated={handleAuthenticated} notice={sessionNotice} />
           )}
         </div>
       </main>

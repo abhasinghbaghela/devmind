@@ -472,6 +472,12 @@ export interface GeneratedTestsResponse {
   execution_notice: string
 }
 
+let onUnauthorizedHandler: (() => void) | null = null
+
+export function setUnauthorizedHandler(handler: (() => void) | null): void {
+  onUnauthorizedHandler = handler
+}
+
 async function extractErrorMessage(response: Response): Promise<string> {
   try {
     const body = (await response.json()) as {
@@ -509,6 +515,10 @@ async function requestJson<T>(
   })
 
   if (!response.ok) {
+    if (token && response.status === 401) {
+      onUnauthorizedHandler?.()
+      throw new Error('Your session expired. Please sign in again.')
+    }
     throw new Error(await extractErrorMessage(response))
   }
 
@@ -709,6 +719,10 @@ export async function streamConversationMessage(
   })
 
   if (!response.ok) {
+    if (response.status === 401) {
+      onUnauthorizedHandler?.()
+      throw new Error('Your session expired. Please sign in again.')
+    }
     throw new Error(await extractErrorMessage(response))
   }
   if (!response.body) {

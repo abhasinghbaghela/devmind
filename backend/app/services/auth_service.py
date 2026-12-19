@@ -1,3 +1,4 @@
+import os
 import uuid
 from datetime import datetime, timedelta, timezone
 
@@ -7,7 +8,7 @@ from pwdlib import PasswordHash
 from app.core.config import get_jwt_secret
 
 JWT_ALGORITHM = "HS256"
-ACCESS_TOKEN_EXPIRE_MINUTES = 60
+ACCESS_TOKEN_EXPIRE_MINUTES = int(os.getenv("JWT_EXPIRE_MINUTES", "240"))
 
 # Argon2 password hasher (modern recommended replacement for older bcrypt wrappers)
 password_hasher = PasswordHash.recommended()

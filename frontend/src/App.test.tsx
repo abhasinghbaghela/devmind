@@ -800,4 +800,41 @@ describe('DevMind App', () => {
     })
     expect(screen.getByText('Greet Step', { exact: false })).toBeInTheDocument()
   })
+
+  it('clears session and shows sign-in notice when an authenticated request returns 401', async () => {
+    localStorage.setItem('devmind_token', 'expired-jwt')
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockImplementation(async (input: RequestInfo | URL) => {
+        const url = String(input)
+        if (url.endsWith('/api/health')) {
+          return jsonResponse({ status: 'ok', service: 'devmind-api', database: 'connected' })
+        }
+        if (url.endsWith('/api/auth/me')) {
+          return jsonResponse({
+            id: 'user-1',
+            email: 'dev@example.com',
+            created_at: '2026-01-01T00:00:00Z',
+          })
+        }
+        if (url.endsWith('/api/repositories')) {
+          return jsonResponse(
+            { detail: 'Could not validate credentials' },
+            401,
+          )
+        }
+        throw new Error(`Unexpected fetch URL: ${url}`)
+      }),
+    )
+
+    render(<App />)
+
+    await waitFor(() => {
+      expect(
+        screen.getByText('Your session expired. Please sign in again.'),
+      ).toBeInTheDocument()
+    })
+    expect(localStorage.getItem('devmind_token')).toBeNull()
+  })
 })
