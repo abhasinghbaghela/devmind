@@ -8,6 +8,12 @@ from pathlib import Path
 from tempfile import mkdtemp
 from typing import Iterator
 
+from app.core.config import (
+    get_max_file_size_bytes,
+    get_max_files_per_repo,
+    get_max_total_repo_bytes,
+)
+
 IGNORED_DIRS = frozenset({
     ".git",
     "node_modules",
@@ -34,6 +40,8 @@ EXTENSION_TO_LANGUAGE: dict[str, str] = {
 }
 
 MAX_FILE_SIZE_BYTES = 250_000
+MAX_FILES_PER_REPO = 400
+MAX_TOTAL_REPO_BYTES = 5_000_000
 CLONE_TIMEOUT_SECONDS = 60
 
 
@@ -127,10 +135,27 @@ def read_git_metadata(repo_dir: Path) -> tuple[str, str]:
     return branch_res.stdout.strip(), sha_res.stdout.strip()
 
 
-def collect_source_files(repo_dir: Path) -> list[RepoFileData]:
-    """Walk repo_dir (DFS), skipping ignored folders, symlinks, binaries, and huge files."""
+def collect_source_files(
+    repo_dir: Path,
+    *,
+    max_files: int | None = None,
+    max_total_bytes: int | None = None,
+    max_file_size_bytes: int | None = None,
+) -> list[RepoFileData]:
+    """Walk repo_dir (DFS), skipping ignored folders, symlinks, binaries, and enforcing repo limits."""
     repo_root = repo_dir.resolve()
+    file_limit = max_files if max_files is not None else get_max_files_per_repo()
+    total_byte_limit = (
+        max_total_bytes if max_total_bytes is not None else get_max_total_repo_bytes()
+    )
+    single_file_limit = (
+        max_file_size_bytes
+        if max_file_size_bytes is not None
+        else get_max_file_size_bytes()
+    )
+
     collected: list[RepoFileData] = []
+    total_bytes = 0
 
     for current_root, dir_names, file_names in os.walk(repo_root, followlinks=False):
         # Prune ignored directories and symlinks in-place so os.walk never enters them
@@ -153,7 +178,8 @@ def collect_source_files(repo_dir: Path) -> list[RepoFileData]:
             if not resolved_path.is_relative_to(repo_root):
                 continue
 
-            if resolved_path.stat().st_size > MAX_FILE_SIZE_BYTES:
+            file_size = resolved_path.stat().st_size
+            if file_size > single_file_limit:
                 continue
 
             raw_bytes = resolved_path.read_bytes()
@@ -165,6 +191,19 @@ def collect_source_files(repo_dir: Path) -> list[RepoFileData]:
             except UnicodeDecodeError:
                 continue
 
+            if len(collected) >= file_limit:
+                raise GitCloneError(
+                    f"Repository exceeds ingestion limit of {file_limit} source files. "
+                    "Partial indexing is disabled; configure INGESTION_MAX_FILES to raise this limit."
+                )
+
+            if total_bytes + len(raw_bytes) > total_byte_limit:
+                raise GitCloneError(
+                    f"Repository exceeds maximum total source size of {total_byte_limit:,} bytes. "
+                    "Partial indexing is disabled; configure INGESTION_MAX_TOTAL_BYTES to raise this limit."
+                )
+
+            total_bytes += len(raw_bytes)
             relative_posix = resolved_path.relative_to(repo_root).as_posix()
             loc = len(content.splitlines())
             collected.append(

@@ -1,4 +1,7 @@
-from app.services.ast_parser import ParsedSymbol, extract_symbols
+import pytest
+
+from app.services import ast_parser
+from app.services.ast_parser import ParsedSymbol, analyze_source_file, extract_symbols
 
 
 def test_extract_python_classes_methods_and_decorated_functions() -> None:
@@ -69,3 +72,33 @@ def test_unsupported_or_empty_returns_empty_list() -> None:
     """Gracefully returns [] for empty code or unsupported languages."""
     assert extract_symbols("", "python") == []
     assert extract_symbols("# Markdown", "markdown") == []
+
+
+def test_analyze_source_file_parses_once_for_symbols_imports_and_branches(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Extracts symbols, imports, and branch count in a single parse_tree call."""
+    parse_calls = 0
+    real_parse_tree = ast_parser.parse_tree
+
+    def spy_parse_tree(content: str, language: str):
+        nonlocal parse_calls
+        parse_calls += 1
+        return real_parse_tree(content, language)
+
+    monkeypatch.setattr(ast_parser, "parse_tree", spy_parse_tree)
+
+    py_src = (
+        "import os\n"
+        "from app.auth import verify\n\n"
+        "def run(x):\n"
+        "    if x > 0 and verify(x):\n"
+        "        return True\n"
+        "    return False\n"
+    )
+    analysis = analyze_source_file(py_src, "python")
+
+    assert parse_calls == 1
+    assert analysis.imports == ["os", "app.auth"]
+    assert analysis.branch_count == 2
+    assert analysis.symbols == [ParsedSymbol("run", "function", 4, 7)]

@@ -70,3 +70,23 @@ def test_cloned_repository_raises_git_clone_error_on_failure(
     with pytest.raises(GitCloneError, match="repository not found"):
         with cloned_repository("https://github.com/missing/repo"):
             pass
+
+
+def test_collect_source_files_rejects_oversized_file_count_and_total_bytes(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Aborts cleanly with GitCloneError when file count or cumulative size limits are exceeded."""
+    for idx in range(3):
+        (tmp_path / f"mod_{idx}.py").write_text("x = 123456\n", encoding="utf-8")
+
+    # Exceeding file count aborts instead of returning a partial snapshot
+    monkeypatch.setenv("INGESTION_MAX_FILES", "2")
+    with pytest.raises(GitCloneError, match="limit of 2 source files"):
+        collect_source_files(tmp_path)
+
+    # Exceeding cumulative byte limit aborts cleanly
+    monkeypatch.setenv("INGESTION_MAX_FILES", "10")
+    monkeypatch.setenv("INGESTION_MAX_TOTAL_BYTES", "20")
+    with pytest.raises(GitCloneError, match="total source size of 20 bytes"):
+        collect_source_files(tmp_path)

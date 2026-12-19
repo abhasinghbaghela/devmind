@@ -1,31 +1,8 @@
 import posixpath
+from collections.abc import Mapping
 from dataclasses import dataclass
 
-from tree_sitter import Node
-
-from app.services.ast_parser import parse_tree
-
-_PYTHON_BRANCH_NODES = frozenset({
-    "if_statement",
-    "elif_clause",
-    "for_statement",
-    "while_statement",
-    "except_clause",
-    "conditional_expression",
-    "boolean_operator",
-    "case_clause",
-})
-
-_JS_TS_BRANCH_NODES = frozenset({
-    "if_statement",
-    "for_statement",
-    "for_in_statement",
-    "while_statement",
-    "do_statement",
-    "catch_clause",
-    "ternary_expression",
-    "switch_case",
-})
+from app.services.ast_parser import ParsedFileAnalysis, analyze_source_file
 
 _JS_TS_EXTENSIONS = (".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs")
 
@@ -51,89 +28,14 @@ class FileGraphMetrics:
     reasons: list[str]
 
 
-def _node_text(node: Node | None) -> str:
-    if node is None or node.text is None:
-        return ""
-    return node.text.decode("utf-8", errors="replace")
-
-
 def count_branch_nodes(content: str, language: str) -> int:
     """Count AST decision/branching points as a lightweight complexity metric."""
-    root = parse_tree(content, language)
-    if root is None:
-        return 0
-
-    count = 0
-    stack = [root]
-    branch_set = _PYTHON_BRANCH_NODES if language == "python" else _JS_TS_BRANCH_NODES
-
-    while stack:
-        node = stack.pop()
-        if node.type in branch_set:
-            count += 1
-        elif language != "python" and node.type == "binary_expression":
-            op_text = _node_text(node.child_by_field_name("operator"))
-            if op_text in {"&&", "||", "??"}:
-                count += 1
-
-        stack.extend(node.children)
-
-    return count
+    return analyze_source_file(content, language).branch_count
 
 
 def extract_imports(content: str, language: str) -> list[str]:
     """Extract raw module/path import strings from Python or JS/TS ASTs."""
-    root = parse_tree(content, language)
-    if root is None:
-        return []
-
-    imports: list[str] = []
-    seen: set[str] = set()
-
-    def add_import(name: str) -> None:
-        cleaned = name.strip().strip("\"'")
-        if cleaned and cleaned not in seen:
-            seen.add(cleaned)
-            imports.append(cleaned)
-
-    stack = [root]
-    while stack:
-        node = stack.pop()
-
-        if language == "python":
-            if node.type == "import_statement":
-                for child in node.children:
-                    if child.type == "dotted_name":
-                        add_import(_node_text(child))
-                    elif child.type == "aliased_import":
-                        add_import(_node_text(child.child_by_field_name("name")))
-            elif node.type == "import_from_statement":
-                mod_node = node.child_by_field_name("module_name")
-                if mod_node is not None:
-                    add_import(_node_text(mod_node))
-                else:
-                    # Handle relative 'from . import x' where module_name is omitted
-                    for child in node.children:
-                        if child.type == "relative_import":
-                            add_import(_node_text(child))
-                            break
-        else:
-            if node.type in {"import_statement", "export_statement"}:
-                source_node = node.child_by_field_name("source")
-                if source_node is not None:
-                    add_import(_node_text(source_node))
-            elif node.type == "call_expression":
-                fn_node = node.child_by_field_name("function")
-                args_node = node.child_by_field_name("arguments")
-                if _node_text(fn_node) == "require" and args_node is not None:
-                    for arg in args_node.named_children:
-                        if arg.type == "string":
-                            add_import(_node_text(arg))
-                            break
-
-        stack.extend(node.children)
-
-    return imports
+    return analyze_source_file(content, language).imports
 
 
 def _resolve_python_import(
@@ -292,6 +194,7 @@ def explain_hotspot(in_degree: int, branch_count: int, loc: int) -> list[str]:
 
 def build_dependency_analysis(
     files: list[tuple[str, str, int, str]],
+    precomputed_analyses: Mapping[str, ParsedFileAnalysis] | None = None,
 ) -> tuple[list[DependencyEdge], dict[str, FileGraphMetrics], list[list[str]]]:
     """
     Analyze a list of (path, language, loc, content) tuples and return:
@@ -305,11 +208,16 @@ def build_dependency_analysis(
     edges: list[DependencyEdge] = []
 
     for path, language, loc, content in files:
+        analysis = (
+            precomputed_analyses[path]
+            if precomputed_analyses is not None and path in precomputed_analyses
+            else analyze_source_file(content, language)
+        )
         locs[path] = loc
-        branch_counts[path] = count_branch_nodes(content, language)
+        branch_counts[path] = analysis.branch_count
         seen_targets: set[str] = set()
 
-        for raw_import in extract_imports(content, language):
+        for raw_import in analysis.imports:
             target = resolve_import_to_path(path, language, raw_import, known_paths)
             if target is None or target in seen_targets:
                 continue

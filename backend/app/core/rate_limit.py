@@ -1,4 +1,3 @@
-import hashlib
 import math
 import os
 import threading
@@ -9,7 +8,8 @@ from collections.abc import Callable
 import redis
 from fastapi import HTTPException, Request, status
 
-from app.core.config import get_redis_url
+from app.core.config import get_redis_url, get_trusted_proxy_ips
+from app.services.auth_service import decode_access_token
 
 
 class SlidingWindowRateLimiter:
@@ -81,18 +81,43 @@ class SlidingWindowRateLimiter:
 rate_limiter = SlidingWindowRateLimiter()
 
 
-def extract_client_key(request: Request, per_user: bool = False) -> str:
-    """Identify the caller by forwarded IP and (when requested) hashed Bearer token."""
-    forwarded = request.headers.get("x-forwarded-for", "").split(",")[0].strip()
-    ip_addr = forwarded or (request.client.host if request.client else "unknown")
+def extract_client_ip(request: Request) -> str:
+    """Resolve client IP, trusting X-Forwarded-For only from configured trusted proxies."""
+    peer_ip = request.client.host if request.client else "unknown"
+    trusted_proxies = get_trusted_proxy_ips()
 
+    if peer_ip in trusted_proxies or "*" in trusted_proxies:
+        raw_forwarded = request.headers.get("x-forwarded-for", "")
+        if raw_forwarded:
+            hops = [hop.strip() for hop in raw_forwarded.split(",") if hop.strip()]
+            # Walk right-to-left and pick the rightmost hop not in trusted_proxies
+            for hop in reversed(hops):
+                if hop not in trusted_proxies:
+                    return hop
+            if hops:
+                return hops[0]
+
+    return peer_ip
+
+
+def extract_client_key(request: Request, per_user: bool = False) -> str:
+    """
+    Identify caller by verified user UUID when per_user=True (preventing token-rotation
+    bypass), falling back to trusted client IP for anonymous or unauthenticated requests.
+    """
     if per_user:
         auth_header = request.headers.get("authorization", "").strip()
-        if auth_header:
-            digest = hashlib.sha256(auth_header.encode("utf-8")).hexdigest()[:16]
-            return f"user:{digest}"
+        if auth_header.lower().startswith("bearer "):
+            token = auth_header[7:].strip()
+            if token:
+                try:
+                    user_id = decode_access_token(token)
+                    return f"user:{user_id}"
+                except ValueError:
+                    # Do not let forged/invalid Bearer strings create fresh rate-limit buckets
+                    pass
 
-    return f"ip:{ip_addr}"
+    return f"ip:{extract_client_ip(request)}"
 
 
 def rate_limit(

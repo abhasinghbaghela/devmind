@@ -200,8 +200,8 @@ def generate_architecture_summary(
         summary = "".join(stream_rag_answer(ARCHITECTURE_SYSTEM_PROMPT, prompt)).strip()
     except LLMError as exc:
         raise HTTPException(
-            status_code=status.HTTP_502_BAD_GATEWAY,
-            detail="Could not generate architecture summary. Check your Gemini API key or quota.",
+            status_code=exc.status_code,
+            detail=str(exc),
         ) from exc
 
     if not summary:

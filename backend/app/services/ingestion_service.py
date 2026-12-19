@@ -11,7 +11,7 @@ from app.models.code_file import CodeFile
 from app.models.code_symbol import CodeSymbol
 from app.models.file_dependency import FileDependency
 from app.models.repository import Repository
-from app.services.ast_parser import extract_symbols
+from app.services.ast_parser import ParsedFileAnalysis, analyze_source_file
 from app.services.chunker import CodeChunkData, chunk_source_file
 from app.services.dependency_graph import build_dependency_analysis
 from app.services.embedding_service import EmbeddingError, embed_texts
@@ -58,8 +58,13 @@ def analyze_repository(
     symbol_rows: list[CodeSymbol] = []
     pending_chunks: list[tuple[uuid.UUID, CodeChunkData]] = []
 
+    analyses_by_path: dict[str, ParsedFileAnalysis] = {
+        item.path: analyze_source_file(item.content, item.language)
+        for item in snapshot.files
+    }
     edges, metrics_by_path, _ = build_dependency_analysis(
-        [(item.path, item.language, item.loc, item.content) for item in snapshot.files]
+        [(item.path, item.language, item.loc, item.content) for item in snapshot.files],
+        precomputed_analyses=analyses_by_path,
     )
 
     for item in snapshot.files:
@@ -81,7 +86,7 @@ def analyze_repository(
             )
         )
 
-        parsed_symbols = extract_symbols(item.content, item.language)
+        parsed_symbols = analyses_by_path[item.path].symbols
         for sym in parsed_symbols:
             symbol_rows.append(
                 CodeSymbol(

@@ -7,6 +7,7 @@ import {
   getRepositoryArchitecture,
 } from '../api/devmind'
 import type { ArchitectureResponse } from '../api/devmind'
+import { sanitizeMermaidSvg } from '../utils/sanitize'
 
 interface ArchitecturePanelProps {
   token: string
@@ -78,7 +79,7 @@ export function ArchitecturePanel({
         const renderId = `devmind-arch-${Date.now()}`
         const { svg } = await mermaid.render(renderId, diagramText)
         if (!cancelled) {
-          setSvgMarkup(svg)
+          setSvgMarkup(sanitizeMermaidSvg(svg))
         }
       } catch {
         // Gracefully fall back to raw Mermaid source (e.g., inside jsdom unit tests)

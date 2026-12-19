@@ -7,6 +7,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.core.path_utils import normalize_repo_path, normalize_slashes
 from app.models.code_file import CodeFile
 from app.models.file_dependency import FileDependency
 from app.models.repository import Repository
@@ -89,7 +90,7 @@ def extract_traceback_clues(
     seen: set[tuple[str, int | None]] = set()
 
     def add_clue(raw_path: str, line_num: int | None) -> None:
-        normalized = raw_path.strip().replace("\\", "/")
+        normalized = normalize_slashes(raw_path)
         if not normalized:
             return
         key = (normalized, line_num)
@@ -114,12 +115,12 @@ def match_clues_to_files(
     repo_files: Sequence[CodeFile],
 ) -> list[tuple[CodeFile, int | None]]:
     """Resolve extracted traceback paths (including absolute host paths) to repo CodeFiles."""
-    by_exact = {f.path.replace("\\", "/"): f for f in repo_files}
+    by_exact = {normalize_repo_path(f.path): f for f in repo_files}
     matched: list[tuple[CodeFile, int | None]] = []
     seen_pairs: set[tuple[str, int | None]] = set()
 
     for clue in clues:
-        candidate = clue.raw_path.lstrip("./")
+        candidate = normalize_slashes(clue.raw_path).lstrip("./")
         found = by_exact.get(candidate)
         if found is None:
             # Match suffix e.g. /workspace/backend/app/auth.py -> app/auth.py
@@ -150,7 +151,7 @@ def verify_suspect_locations(
     seen_keys: set[tuple[str, int, int]] = set()
 
     for loc_item in raw_output.suspect_locations:
-        normalized_path = loc_item.file_path.strip().replace("\\", "/").lstrip("./")
+        normalized_path = normalize_repo_path(loc_item.file_path)
         code_file = files_by_path.get(normalized_path)
         if code_file is None or code_file.loc <= 0:
             continue
@@ -193,7 +194,7 @@ def investigate_repository_bug(
         db.scalars(select(CodeFile).where(CodeFile.repo_id == repo.id)).all()
     )
     files_by_id = {f.id: f for f in repo_files}
-    files_by_path = {f.path.replace("\\", "/"): f for f in repo_files}
+    files_by_path = {normalize_repo_path(f.path): f for f in repo_files}
 
     clues = extract_traceback_clues(error_text, hint_file_path=hint_file_path)
     matched_frames = match_clues_to_files(clues, repo_files)

@@ -135,3 +135,58 @@ def test_falls_back_to_secondary_model_on_503_unavailable(
     tokens = list(stream_rag_answer("sys", "usr"))
     assert tokens == ["Fallback stream works"]
     assert tried_models[-2:] == ["stream:gemini-3.5-flash-lite", "stream:gemini-3.5-flash"]
+
+
+def test_http_retry_options_and_distinct_error_classification(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Sets fast SDK retry options and classifies 429, 503, and credential errors distinctly."""
+    monkeypatch.setenv("GEMINI_API_KEY", "secret-key-should-never-leak")
+    captured_configs: list[object] = []
+
+    class FakeModels:
+        def __init__(self, exc: Exception) -> None:
+            self._exc = exc
+
+        def generate_content(self, model: str, contents: str, config):
+            captured_configs.append(config)
+            raise self._exc
+
+    def make_client(exc: Exception):
+        class _Client:
+            def __init__(self, api_key: str) -> None:
+                self.models = FakeModels(exc)
+
+        return _Client
+
+    # 429 across all models -> rate_limited (429)
+    monkeypatch.setattr(
+        "app.services.llm_service.genai.Client",
+        make_client(RuntimeError("429 RESOURCE_EXHAUSTED")),
+    )
+    with pytest.raises(LLMError) as err_429:
+        generate_structured_json("sys", "usr", _DummyOutput)
+    assert err_429.value.error_kind == "rate_limited"
+    assert err_429.value.status_code == 429
+    assert captured_configs[0].http_options.retry_options.attempts == 2
+    assert 503 not in captured_configs[0].http_options.retry_options.http_status_codes
+
+    # 503 across all models -> unavailable (503)
+    monkeypatch.setattr(
+        "app.services.llm_service.genai.Client",
+        make_client(RuntimeError("503 UNAVAILABLE")),
+    )
+    with pytest.raises(LLMError) as err_503:
+        generate_structured_json("sys", "usr", _DummyOutput)
+    assert err_503.value.error_kind == "unavailable"
+    assert err_503.value.status_code == 503
+
+    # Invalid API key fails fast without leaking key
+    monkeypatch.setattr(
+        "app.services.llm_service.genai.Client",
+        make_client(RuntimeError("400 API_KEY_INVALID: secret-key-should-never-leak")),
+    )
+    with pytest.raises(LLMError) as err_auth:
+        generate_structured_json("sys", "usr", _DummyOutput)
+    assert err_auth.value.error_kind == "auth_error"
+    assert "secret-key-should-never-leak" not in str(err_auth.value)

@@ -3,6 +3,7 @@ import '@testing-library/jest-dom/vitest'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import App from './App'
+import { sanitizeMermaidSvg } from './utils/sanitize'
 
 function jsonResponse(body: unknown, status = 200) {
   return {
@@ -118,6 +119,17 @@ describe('DevMind App', () => {
     })
     expect(screen.getByText('dev@example.com')).toBeInTheDocument()
     expect(localStorage.getItem('devmind_token')).toBe('fake-jwt-token')
+  })
+
+  it('sanitizes unsafe scripts and inline event handlers from Mermaid SVGs', () => {
+    const dirty =
+      '<svg><style>.n{fill:#111}</style><script>alert(1)</script><g onclick="evil()"><a href="javascript:bad()">x</a></g></svg>'
+    const clean = sanitizeMermaidSvg(dirty)
+
+    expect(clean).toContain('<style>.n{fill:#111}</style>')
+    expect(clean).not.toContain('<script>')
+    expect(clean).not.toContain('onclick=')
+    expect(clean).not.toContain('javascript:')
   })
 
   it('analyzes a repository and opens the AST code explorer', async () => {

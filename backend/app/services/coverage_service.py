@@ -2,6 +2,7 @@ import posixpath
 from collections.abc import Sequence
 from dataclasses import dataclass
 
+from app.core.path_utils import normalize_repo_path
 from app.services.dependency_graph import explain_hotspot
 
 _TEST_DIR_SEGMENTS = frozenset({"test", "tests", "__tests__", "spec", "specs"})
@@ -72,19 +73,15 @@ class CoverageReport:
     untested_hotspots: list[UntestedHotspotResult]
 
 
-def _normalize_path(path: str) -> str:
-    return path.replace("\\", "/").lstrip("./")
-
-
 def is_ignored_scaffold_file(path: str) -> bool:
     """Return True for package markers and test harness config files (e.g., __init__.py, conftest.py)."""
-    filename = posixpath.basename(_normalize_path(path)).lower()
+    filename = posixpath.basename(normalize_repo_path(path)).lower()
     return filename == "__init__.py" or filename in _TEST_SUPPORT_FILENAMES
 
 
 def is_test_file(path: str) -> bool:
     """Classify whether a repository path represents an automated test file."""
-    normalized = _normalize_path(path).lower()
+    normalized = normalize_repo_path(path).lower()
     parts = [part for part in normalized.split("/") if part]
     if not parts:
         return False
@@ -105,7 +102,7 @@ def is_test_file(path: str) -> bool:
 
 def extract_test_target_stem(path: str) -> str:
     """Derive the probable source module stem from a test filename."""
-    filename = posixpath.basename(_normalize_path(path)).lower()
+    filename = posixpath.basename(normalize_repo_path(path)).lower()
     stem, _ext = posixpath.splitext(filename)
 
     if stem.endswith(".test"):
@@ -122,7 +119,7 @@ def extract_test_target_stem(path: str) -> str:
 
 
 def _source_stem(path: str) -> str:
-    filename = posixpath.basename(_normalize_path(path)).lower()
+    filename = posixpath.basename(normalize_repo_path(path)).lower()
     stem, _ext = posixpath.splitext(filename)
     return stem
 

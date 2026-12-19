@@ -3,6 +3,7 @@ from collections import deque
 from collections.abc import Sequence
 from dataclasses import dataclass
 
+from app.core.path_utils import normalize_repo_path
 from app.services.coverage_service import extract_test_target_stem, is_test_file
 
 
@@ -44,12 +45,8 @@ class BlastRadiusReport:
     risk_reasons: list[str]
 
 
-def _normalize_path(path: str) -> str:
-    return path.replace("\\", "/").lstrip("./")
-
-
 def _file_stem(path: str) -> str:
-    filename = posixpath.basename(_normalize_path(path)).lower()
+    filename = posixpath.basename(normalize_repo_path(path)).lower()
     stem, _ext = posixpath.splitext(filename)
     return stem
 
@@ -95,13 +92,13 @@ def compute_blast_radius(
     dependency_edges: Sequence[tuple[str, str]],
 ) -> BlastRadiusReport:
     """Run BFS over reverse dependency edges to find all files impacted by a change."""
-    files_by_path = {_normalize_path(item.path): item for item in files}
+    files_by_path = {normalize_repo_path(item.path): item for item in files}
 
     # Reverse graph: target_path -> sorted list of caller_paths that import target_path
     reverse_adj: dict[str, list[str]] = {path: [] for path in files_by_path}
     for src_path, tgt_path in dependency_edges:
-        norm_src = _normalize_path(src_path)
-        norm_tgt = _normalize_path(tgt_path)
+        norm_src = normalize_repo_path(src_path)
+        norm_tgt = normalize_repo_path(tgt_path)
         if norm_src in files_by_path and norm_tgt in files_by_path and norm_src != norm_tgt:
             reverse_adj[norm_tgt].append(norm_src)
 
@@ -113,7 +110,7 @@ def compute_blast_radius(
     seen_changed: set[str] = set()
 
     for raw_path in changed_paths:
-        norm = _normalize_path(raw_path)
+        norm = normalize_repo_path(raw_path)
         if not norm:
             continue
         found = files_by_path.get(norm)
@@ -129,7 +126,7 @@ def compute_blast_radius(
     queue: deque[tuple[str, int]] = deque()
     visited: set[str] = set()
     for item in matched_changed:
-        norm = _normalize_path(item.path)
+        norm = normalize_repo_path(item.path)
         visited.add(norm)
         queue.append((norm, 0))
 
@@ -171,7 +168,7 @@ def compute_blast_radius(
     for item in files:
         if not is_test_file(item.path):
             continue
-        norm = _normalize_path(item.path)
+        norm = normalize_repo_path(item.path)
         if norm in visited or extract_test_target_stem(item.path) in touched_stems:
             impacted_tests_set.add(item.path)
 

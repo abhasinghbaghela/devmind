@@ -1,3 +1,7 @@
+import pytest
+
+from app.services import ast_parser
+from app.services.ast_parser import analyze_source_file
 from app.services.dependency_graph import (
     DependencyEdge,
     build_dependency_analysis,
@@ -76,3 +80,34 @@ def test_build_mermaid_diagram_formats_edges() -> None:
     assert diagram.startswith("flowchart LR")
     assert 'n0["app/main.py"] --> n1["app/auth.py"]' in diagram
     assert "No internal module imports detected" in build_mermaid_diagram([])
+
+
+def test_build_dependency_analysis_reuses_single_parse_per_file(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Parses each file at most once and supports reusing precomputed AST analyses."""
+    parse_calls = 0
+    real_parse_tree = ast_parser.parse_tree
+
+    def spy_parse_tree(content: str, language: str):
+        nonlocal parse_calls
+        parse_calls += 1
+        return real_parse_tree(content, language)
+
+    monkeypatch.setattr(ast_parser, "parse_tree", spy_parse_tree)
+
+    files = [
+        ("app/main.py", "python", 4, "from app.auth import login\ndef run():\n    if True:\n        return login()\n"),
+        ("app/auth.py", "python", 2, "def login():\n    return True\n"),
+    ]
+    edges_direct, metrics_direct, _ = build_dependency_analysis(files)
+    assert parse_calls == 2
+
+    parse_calls = 0
+    precomputed = {path: analyze_source_file(content, lang) for path, lang, _loc, content in files}
+    assert parse_calls == 2
+
+    edges_reused, metrics_reused, _ = build_dependency_analysis(files, precomputed_analyses=precomputed)
+    assert parse_calls == 2  # Zero extra parses when reusing precomputed analyses
+    assert edges_direct == edges_reused
+    assert metrics_direct == metrics_reused

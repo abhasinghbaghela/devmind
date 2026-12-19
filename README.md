@@ -18,7 +18,7 @@ flowchart LR
 
 ## Core Features
 
-- **Async Repository Ingestion**: Safe shallow `git clone` (`--depth 1`, HTTPS `github.com` validation), Tree-sitter AST extraction (Python, JavaScript, TypeScript/TSX), Celery + Redis background jobs (`202 Accepted`), duplicate-job idempotency, and live UI progress polling.
+- **Async Repository Ingestion**: Safe shallow `git clone` (`--depth 1`, HTTPS `github.com` validation), configurable repo size limits (`INGESTION_MAX_FILES`, `INGESTION_MAX_TOTAL_BYTES`, `INGESTION_MAX_FILE_BYTES`), single-pass Tree-sitter AST extraction (Python, JavaScript, TypeScript/TSX), Celery + Redis background jobs (`202 Accepted` or `inprocess` `BackgroundTasks`), duplicate/stale-job recovery, and live UI progress polling.
 - **Hybrid Code Search (RRF)**: Combines `pgvector` HNSW cosine similarity (`gemini-embedding-001`, 768 dimensions) with SQL identifier/text matching using Reciprocal Rank Fusion.
 - **Grounded RAG Q&A & Symbol Explanations**: Server-Sent Events (SSE) streaming chat with conversation history, `<retrieved_code>` prompt-injection isolation, and verified `[file:start-end]` line citations.
 - **Architecture, Cycles & Hotspots**: Internal import graph extraction, circular dependency detection, complexity/centrality hotspot scoring, deterministic Mermaid flowcharts, and cached AI Markdown architecture overviews.
@@ -27,7 +27,7 @@ flowchart LR
   - **Structured AI Code Review** with Gemini JSON schema output and line-bound verification.
   - **Bug Investigation Assistant** parsing Python/JS stack traces alongside dependency neighbors and hybrid search.
 - **GitHub PR Analyzer & BFS Blast Radius**: Reverses `FileDependency` edges and runs Breadth-First Search (BFS) to trace direct/transitive callers and impacted tests, combined with GitHub PR diff fetching and AI review.
-- **Security Hardening & Evaluation**: Sliding-window rate limiting (`429 Retry-After`, Redis or in-memory), baseline HTTP security headers, tightened CORS, and an automated RAG/citation benchmark (`backend/evals/run_rag_eval.py`).
+- **Security Hardening & Evaluation**: Sliding-window rate limiting (`429 Retry-After`, trusted-proxy `X-Forwarded-For` validation, verified user-ID quotas), Content Security Policy (`index.html` + strict API headers), tightened CORS, and an automated RAG/citation benchmark (`backend/evals/run_rag_eval.py`).
 
 ## Tech Stack
 

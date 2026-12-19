@@ -8,6 +8,7 @@ import httpx
 from pydantic import BaseModel, Field
 
 from app.core.config import get_github_token
+from app.core.path_utils import normalize_repo_path
 from app.services.blast_radius_service import BlastRadiusReport
 from app.services.llm_service import generate_structured_json
 
@@ -200,7 +201,7 @@ def fetch_github_pull_request(
 
     changed_files = [
         PRChangedFile(
-            filename=str(item.get("filename", "")).replace("\\", "/"),
+            filename=normalize_repo_path(str(item.get("filename", ""))),
             status=str(item.get("status", "modified")),
             additions=int(item.get("additions", 0)),
             deletions=int(item.get("deletions", 0)),
@@ -238,8 +239,8 @@ def verify_pr_review(
     verified_comments: list[VerifiedPRComment] = []
 
     for item in raw_review.review_comments:
-        norm_path = item.file_path.strip().replace("\\", "/").lstrip("./")
-        if norm_path not in valid_paths:
+        norm_path = normalize_repo_path(item.file_path)
+        if not norm_path or norm_path not in valid_paths:
             continue
         verified_comments.append(
             VerifiedPRComment(

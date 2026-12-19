@@ -74,3 +74,37 @@ def get_async_worker_mode() -> str:
     """Return async ingestion mode: 'celery' (Redis worker) or 'inprocess' (BackgroundTasks)."""
     mode = os.getenv("ASYNC_WORKER_MODE", "celery").strip().lower()
     return mode if mode in {"celery", "inprocess"} else "celery"
+
+
+def _get_positive_int_env(name: str, default: int) -> int:
+    raw = os.getenv(name, "").strip()
+    if not raw:
+        return default
+    try:
+        value = int(raw)
+        return value if value >= 1 else default
+    except ValueError:
+        return default
+
+
+def get_max_files_per_repo() -> int:
+    """Maximum eligible source files indexed per repository."""
+    return _get_positive_int_env("INGESTION_MAX_FILES", 400)
+
+
+def get_max_total_repo_bytes() -> int:
+    """Maximum cumulative source bytes indexed per repository."""
+    return _get_positive_int_env("INGESTION_MAX_TOTAL_BYTES", 5_000_000)
+
+
+def get_max_file_size_bytes() -> int:
+    """Maximum individual source file size in bytes."""
+    return _get_positive_int_env("INGESTION_MAX_FILE_BYTES", 250_000)
+
+
+def get_trusted_proxy_ips() -> set[str]:
+    """Return trusted reverse-proxy IPs allowed to supply X-Forwarded-For headers."""
+    raw = os.getenv("TRUSTED_PROXY_IPS", "127.0.0.1,::1").strip()
+    if not raw:
+        return set()
+    return {item.strip() for item in raw.split(",") if item.strip()}

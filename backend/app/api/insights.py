@@ -276,8 +276,8 @@ def review_repository_file(
         )
     except LLMError as exc:
         raise HTTPException(
-            status_code=status.HTTP_502_BAD_GATEWAY,
-            detail="Could not generate code review. Check your Gemini API key or quota.",
+            status_code=exc.status_code,
+            detail=str(exc),
         ) from exc
 
     return CodeReviewResponse(
@@ -329,10 +329,15 @@ def investigate_bug_endpoint(
             db=db,
             hint_file_path=payload.file_path,
         )
-    except (LLMError, EmbeddingError) as exc:
+    except LLMError as exc:
+        raise HTTPException(
+            status_code=exc.status_code,
+            detail=str(exc),
+        ) from exc
+    except EmbeddingError as exc:
         raise HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY,
-            detail="Could not investigate bug. Check your Gemini API key or quota.",
+            detail="Could not embed error context. Check your Gemini API key or quota.",
         ) from exc
 
     return BugInvestigationResponse(
@@ -444,8 +449,8 @@ def analyze_pull_request_endpoint(
         )
     except LLMError as exc:
         raise HTTPException(
-            status_code=status.HTTP_502_BAD_GATEWAY,
-            detail="Could not generate PR review. Check your Gemini API key or quota.",
+            status_code=exc.status_code,
+            detail=str(exc),
         ) from exc
 
     return PRAnalysisResponse(
